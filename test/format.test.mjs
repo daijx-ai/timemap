@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {duration,fmtShort,fitsWithin,netSeconds,contrast,contrastOf,pickMode,isSlow} from '../public/format.js';
 test('durations carry rounded minutes into hours',()=>{
-  assert.equal(duration(10780),'3小时0分');assert.equal(duration(3599),'1小时0分');assert.equal(duration(7230),'2小时1分');assert.equal(duration(59),'1分');assert.equal(duration(null),'未知');
-  for(let s=0;s<20000;s+=7)assert.doesNotMatch(duration(s),/60分/);
-  assert.equal(fmtShort(3570),'1小时0分');assert.equal(fmtShort(10862),'3小时1分');assert.equal(fmtShort(1790),'30分');assert.equal(fmtShort(null),'未查到');
+  assert.equal(duration(10780),'3小时');assert.equal(duration(3599),'1小时');assert.equal(duration(0),'0分');assert.equal(duration(7230),'2小时1分');assert.equal(duration(59),'1分');assert.equal(duration(null),'未知');
+  for(let s=0;s<20000;s+=7)assert.doesNotMatch(duration(s),/60分|小时0分/);
+  assert.equal(fmtShort(3570),'1小时');assert.equal(fmtShort(10862),'3小时1分');assert.equal(fmtShort(1790),'30分');assert.equal(fmtShort(null),'未查到');
 });
 // Regression 2026-12-10: the map wrote "3.9小时" while the card said "约 3小时53分".
 test('map and card write a time the same way',()=>{
   for(let s=0;s<=40000;s++)assert.equal(fmtShort(s),duration(s),String(s));
 });
-// A card reading "约 3小时0分" must never sit under "超过 3 小时".
+// A card reading "约 3小时" must never sit under "超过 3 小时".
 test('the limit is judged on the minutes the card shows',()=>{
   for(let s=10801;s<=10829;s++)assert.equal(fitsWithin(s,3),true,String(s));
   assert.equal(fitsWithin(10800,3),true);assert.equal(fitsWithin(10830,3),false);assert.equal(fitsWithin(10862,3),false);

@@ -30,17 +30,17 @@ export function occlusion(el,map){
   return (l+r)/2<map.left+map.width/2?{side:'left',amount:r-map.left}:{side:'right',amount:map.right-l};
 }
 function loadSdk(config) {
-  if(window.AMap){if(loadedKey!==config.key)return Promise.reject(new Error('JS Key 已变更，请刷新页面后重新加载地图。'));return Promise.resolve(window.AMap);}
+  if(window.AMap){if(loadedKey!==config.key)return Promise.reject(new Error('地图需要更新，请刷新页面。'));return Promise.resolve(window.AMap);}
   if(sdkLoading)return sdkLoading;
   loadedKey=config.key;
   window._AMapSecurityConfig={serviceHost:location.origin+config.serviceHost};
   sdkLoading=new Promise((resolve,reject)=>{
     const script=document.createElement('script');
-    const timer=setTimeout(()=>{script.remove();reject(new Error('交互地图加载超时，请检查网络后重试。'));},20000);
+    const timer=setTimeout(()=>{script.remove();reject(new Error('地图加载超时，请点重试或刷新页面。'));},20000);
     script.src='https://webapi.amap.com/maps?'+new URLSearchParams({v:config.version,key:config.key});
     script.async=true;
     script.onload=()=>{clearTimeout(timer);if(window.AMap)resolve(window.AMap);else reject(new Error('地图组件未能初始化。'));};
-    script.onerror=()=>{clearTimeout(timer);script.remove();reject(new Error('无法加载高德交互地图，请检查网络。'));};
+    script.onerror=()=>{clearTimeout(timer);script.remove();reject(new Error('地图没有加载出来，请点重试或刷新页面。'));};
     document.head.append(script);
   }).catch(error=>{sdkLoading=null;throw error;});
   return sdkLoading;
@@ -66,18 +66,18 @@ export class InteractiveMap {
   async init() {
     if(this.ready)return true;
     if(this.pending)return this.pending;
-    this.empty.hidden=false;this.empty.querySelector('h3').textContent='正在加载交互地图';
+    this.empty.hidden=false;this.empty.querySelector('h3').textContent='正在加载地图';
     this.empty.querySelector('.empty-description').textContent='加载完成后，即可自由拖动与缩放。';
     this.pending=(async()=>{
       const response=await fetch('/api/map/config');const config=await response.json();
-      if(!response.ok)throw new Error(config.error?.message||'交互地图尚未配置。');
+      if(!response.ok)throw new Error(config.error?.message||'地图服务还没配置好，请稍后再试。');
       const AMap=await loadSdk(config);
       if(this.map)this.map.destroy();
       readTiers();
       const small=compact();
       this.map=new AMap.Map(this.container,{viewMode:'2D',mapStyle:'amap://styles/whitesmoke',zoom:small?4.2:4.6,center:small?[113,26]:[112,33],resizeEnable:true,dragEnable:true,zoomEnable:true,scrollWheel:false,doubleClickZoom:true,touchZoom:true,keyboardEnable:true,animateEnable:!reducedMotion()});
       await new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>reject(new Error('地图底图加载超时，请检查 Key 类型、白名单和网络。')),20000);
+        const timer=setTimeout(()=>reject(new Error('地图加载超时，请点重试或刷新页面。')),20000);
         this.map.on('complete',()=>{clearTimeout(timer);resolve();});
       });
       this.ready=true;this.empty.hidden=true;
@@ -89,13 +89,15 @@ export class InteractiveMap {
       this.onReady?.();return true;
     })().catch(error=>{
       this.ready=false;if(this.map){this.map.destroy();this.map=null;}
-      this.empty.hidden=false;this.empty.querySelector('h3').textContent='交互地图暂未就绪';this.empty.querySelector('.empty-description').textContent=error.message;
+      this.empty.hidden=false;this.empty.querySelector('h3').textContent='地图暂时没有加载出来';this.empty.querySelector('.empty-description').textContent=error.message;
       this.onError?.(error.message);return false;
     }).finally(()=>{this.pending=null;});
     return this.pending;
   }
   // Points follow contract C4: {location,label,time,tier,dim} (+origin, pending, comparisonIndex). The name may be
-  // cut short, the time never is. Compact layouts show only the time; the selected place shows its full name.
+  // cut short, the time never is. Compact layouts show a short name and the time (.pin-short): names of up to 5
+  // characters whole, longer ones as their first 4 and "…" (cutting 杨柳青古镇 to 杨柳青古 read like a typo); the
+  // selected place shows its full name; the origin reads 出发.
   pinNode(p,selected) {
     const button=document.createElement('button');button.type='button';
     const isSelected=!p.origin&&selected!=null&&p.comparisonIndex===selected;
@@ -106,7 +108,7 @@ export class InteractiveMap {
     button.className=`pin${p.origin?' origin':''}${p.tier?' tier-'+p.tier:''}${p.pending?' pending':''}${p.dim?' dim':''}${isSelected?' selected':''}${!p.origin&&!time?' no-time':''}`;
     const span=(cls,text)=>{const s=document.createElement('span');s.className=cls;s.textContent=text;return s;};
     if(p.origin)button.append(span('pin-time','出发'),span('pin-name','· '+name));
-    else button.append(span('pin-name',name),...(time?[span('pin-time',time)]:[]));
+    else{const chars=[...name];button.append(span('pin-name',name),span('pin-short',chars.length<=5?name:chars.slice(0,4).join('')+'…'),...(time?[span('pin-time',time)]:[]));}
     button.title=p.origin?'出发地：'+name:[name,time].filter(Boolean).join(' ');button.setAttribute('aria-label',button.title);
     return {button,isSelected};
   }
@@ -150,26 +152,30 @@ export class InteractiveMap {
     if(fit)this.fit();else this.declutterSoon();
   }
   // Space the markers must keep clear of: the top bar, the floating controls and whatever panel covers the map.
-  padding() {
+  // single: one marker is framed, at a fixed zoom, so any strip of map left can hold it.
+  padding(single=false) {
     const rect=this.container.getBoundingClientRect(),small=compact();
     const bar=document.querySelector('.map-topbar')?.getBoundingClientRect();
     const pad={top:small?56:Math.round((bar&&bar.height?bar.bottom-rect.top:62)+8),bottom:small?24:110,left:small?24:80,right:small?56:72,sheet:false};
     // A label hangs above its point, so a bottom sheet needs only 8px; beside a side panel half a label also has to fit.
     const half=small?36:56;
+    let plannerSheet=false;
     for(const sel of ['#result-section','#planner']){
       const o=occlusion(document.querySelector(sel),rect);if(!o)continue;
       pad[o.side]=Math.max(pad[o.side],Math.round(o.amount)+8+(o.side==='bottom'?0:half));
       if(o.side==='bottom'&&sel==='#result-section')pad.sheet=true;
+      if(o.side==='bottom'&&sel==='#planner')plannerSheet=true;
     }
-    // The legend and a showing toast are strips: keep labels above or below them, unless that leaves under 120px.
+    // The legend and a showing toast are strips: keep labels above or below them, unless that leaves under 120px. Over
+    // the planner sheet (portrait phones) the progress card is one too: it covered 出发 at 320–375 wide (B3).
     const panels={top:pad.top,bottom:pad.bottom};
-    for(const el of [document.querySelector('.map-legend'),document.querySelector('#feedback')]){
+    for(const el of [document.querySelector('.map-legend'),document.querySelector('#feedback'),plannerSheet?document.querySelector('#map-progress'):null]){
       if(!el||!el.textContent.trim()||!occlusion(el,rect))continue;
       const r=el.getBoundingClientRect();
       if((r.top+r.bottom)/2>rect.top+rect.height/2)pad.bottom=Math.max(pad.bottom,Math.round(rect.bottom-r.top)+8);
       else pad.top=Math.max(pad.top,Math.round(r.bottom-rect.top)+36);// labels rise about 28px above their point
     }
-    if(rect.height-pad.top-pad.bottom<120)Object.assign(pad,panels);
+    if(rect.height-pad.top-pad.bottom<(single?0:120))Object.assign(pad,panels);
     return pad;
   }
   fit() {
@@ -180,14 +186,15 @@ export class InteractiveMap {
     this.viewSize=`${this.container.clientWidth}x${this.container.clientHeight}`;
     // When the bottom sheet would leave the map less than 120px, lower the sheet (.map-peek) and measure again.
     const shell=document.querySelector('#explore'),panel=document.querySelector('#result-section'),scroll=panel?.scrollTop;
-    shell?.classList.remove('map-peek');
-    let pad=this.padding();
-    if(pad.sheet&&this.container.clientHeight-pad.top-pad.bottom<120){shell?.classList.add('map-peek');pad=this.padding();}
-    if(panel&&scroll!=null)panel.scrollTop=scroll;
     const points=this.latest.points||[];
     // Places over the limit (dim) stay on the map but do not set the view, unless nothing else would be framed.
     let frame=this.markers.filter((m,i)=>!points[i]?.dim);
     if(frame.length<2&&this.markers.length>frame.length)frame=this.markers;
+    shell?.classList.remove('map-peek');
+    const single=frame.length===1;
+    let pad=this.padding(single);
+    if(pad.sheet&&this.container.clientHeight-pad.top-pad.bottom<120){shell?.classList.add('map-peek');pad=this.padding(single);}
+    if(panel&&scroll!=null)panel.scrollTop=scroll;
     if(!frame.length)return;
     const avoid=[pad.top,pad.bottom,pad.left,pad.right],maxZoom=frame.length===1?13:15;
     this.map.setFitView(frame,true,avoid,maxZoom);

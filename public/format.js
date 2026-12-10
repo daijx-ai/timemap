@@ -1,8 +1,9 @@
-// Round to whole minutes first so 2h59m40s reads 3小时0分, never 2小时60分 (seen live 2026-12-10).
-export const duration=s=>{if(s==null)return '未知';const m=Math.round(s/60);return `${m>=60?Math.floor(m/60)+'小时':''}${m%60}分`;};
+// Round to whole minutes first so 2h59m40s reads 3小时, never 2小时60分 (seen live 2026-12-10).
+// Whole hours read "2小时", not "2小时0分" (live 2026-12-10).
+export const duration=s=>{if(s==null)return '未知';const m=Math.round(s/60),h=Math.floor(m/60),r=m%60;return h?`${h}小时${r?r+'分':''}`:`${r}分`;};
 // One way of writing a time everywhere (map labels used to say "3.9小时" next to a card saying "约 3小时53分").
 export const fmtShort=s=>s==null?'未查到':duration(s);
-// Whole displayed minutes decide "within the limit", so a card reading 3小时0分 is never filed under "over 3 hours".
+// Whole displayed minutes decide "within the limit", so a card reading 3小时 is never filed under "over 3 hours".
 export const fitsWithin=(sec,hours)=>sec!=null&&Math.round(sec/60)<=hours*60;
 // Travel time without the station allowance. Sessions saved before 0.8 carry no bufferSeconds and added 30 minutes to
 // every route, driving included.

@@ -193,7 +193,7 @@ test('rating threshold exempts explicit rank and level metadata',async()=>{
 test('places within 30 km of the origin are dropped as in-town outings',async()=>{
  const amap=categoryAmap([row('城里寺',{location:'121.50,31.25',cityname:'上海',citycode:'021'}),row('远方寺')]);
  const r=await planSpots(planArgs(amap,fakeLlm({candidates:[{spot:'城里寺',city:'上海',style:'temple'},{spot:'远方寺',city:'嘉兴',style:'temple'}]})));
- assert.deepEqual(r.spots.map(p=>p.spot.name),['远方寺']);assert.ok(r.checked.dropped.some(p=>p.name==='城里寺'&&/算不上出行/.test(p.reason)));
+ assert.deepEqual(r.spots.map(p=>p.spot.name),['远方寺']);assert.ok(r.checked.dropped.some(p=>p.name==='城里寺'&&/^离出发地太近（\d+ 公里）$/.test(p.reason)),JSON.stringify(r.checked.dropped));
 });
 test('a third place from one city is used only to reach four',async()=>{
  const other=(name,city,code,loc)=>row(name,{cityname:city,citycode:code,location:loc});
@@ -300,4 +300,25 @@ test('the check log accounts for every AI proposal',async()=>{
  const spread=['0571','0572','0573','0574','0575','0576','0577'].map((code,i)=>at('寺'+i,'城'+i,code,`${120+i*0.08},31.0`));
  const c=await planSpots(planArgs(categoryAmap(spread),fakeLlm({candidates:spread.map(p=>({spot:p.name,city:p.cityname,style:'temple'}))}),{prefs:{...prefs,styles:['temple']}}));
  assert.equal(c.spots.length,6);assert.ok(balanced(c.checked),JSON.stringify(c.checked));
+});
+
+// ---- 0.8 wording round (A2, A8, A14): plain words a visitor understands ----
+test('the drive direction reads 优先自驾, like 优先高铁',async()=>{
+ const rail=[0,1,2].map(i=>({name:'铁'+i,city:'城'+i,oneWayMinutes:90+i,oneWayText:`1小时${30+i}分`,fits:true,mode:'transit',rail:true}));
+ const r=await finishSpots(finishArgs({places:rail}));
+ const d=r.directions.find(x=>x.id==='drive');
+ assert.ok(d,r.directions.map(x=>x.id).join());assert.equal(d.label,'优先自驾');
+});
+test('a style already filled reads 同类已选够, and the log still adds up',async()=>{
+ const at=(n,city,code,loc)=>row(n,{cityname:city,citycode:code,location:loc});
+ const four=[at('甲寺','嘉兴','0573','120.75,30.75'),at('乙寺','无锡','0510','120.31,31.49'),at('丙寺','杭州','0571','120.15,30.27'),at('丁寺','湖州','0572','120.10,30.87')];
+ const r=await planSpots(planArgs(categoryAmap(four),fakeLlm({candidates:four.map(p=>({spot:p.name,city:p.cityname,style:'temple'}))}),{prefs:{...prefs,styles:['temple','classic']}}));
+ const full=r.checked.dropped.filter(d=>d.reason==='同类已选够');
+ assert.equal(full.length,1,JSON.stringify(r.checked.dropped));assert.ok(!r.checked.dropped.some(d=>/名额已满|风格不符：.*名额/.test(d.reason)));
+ assert.ok(balanced(r.checked),JSON.stringify(r.checked));
+});
+test('from round 2 the profile line reads 多找「…」这类，避开「…」',async()=>{
+ const llm=fakeLlm({candidates:[{spot:'灵山大佛',city:'无锡'}]});
+ const r=await planSpots({amap:fakeAmap(),llm,origin:shanghai,prefs,round:{number:2,liked:[{name:'乌镇西栅'}],rejected:[{name:'西湖'}]},now:'2099-09-23T10:00'});
+ assert.equal(r.profile,'按你的反馈：多找「乌镇西栅」这类，避开「西湖」');
 });

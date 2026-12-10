@@ -17,7 +17,7 @@ const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.messag
 const calls=live?null:await mockApi(p,'s6');
 const R={};R.fit=[];const fit=async label=>{const bad=await p.evaluate(fitCheck);if(bad.length)R.fit.push(label+': '+bad.join('; '));};fs.mkdirSync('e2e-shots',{recursive:true});const shot=n=>p.screenshot({path:`e2e-shots/${tag}-${n}.png`});const vis=sel=>p.isVisible(sel);
 await p.goto(url);await p.waitForTimeout(4000);
-R.A_sendDisabled=await p.isDisabled('#ask-send');R.A_hint=await p.textContent('#ask-hint');await shot('1-start');await fit('start');
+R.A_sendDisabled=await p.isDisabled('#ask-send');R.A_sendNeedsOrigin=await p.$eval('#ask-send',b=>b.classList.contains('need-origin'));R.A_hint=await p.textContent('#ask-hint');await shot('1-start');await fit('start');
 // B: location permission denied
 await p.click('#ask-locate');await p.waitForSelector('#origin-alert:not([hidden])',{timeout:15000});R.B_alert=(await p.textContent('#origin-alert')).slice(0,40);R.B_focus=await p.evaluate(()=>document.activeElement?.id);await shot('2-denied');await fit('denied');
 // C: type to search

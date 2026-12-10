@@ -330,7 +330,16 @@ test('C7: station directSeconds uses the original route and its own buffer witho
     assert.equal(out.transit.railLeg.name,'G1');assert.equal(out.transit.accessSeconds,0);assert.equal(a.calls.length,7);
   }
   const direct=rail(20000,{legs:[{mode:'铁路',name:'Z196',to:'无锡',toLocation:station.location,duration:10000},{mode:'公交',duration:8000}]});
-  const out=await evaluateSpot(fake({routes:(o,d)=>d.name===station.name?[rail(3000)]:[direct],drive:()=>({duration:1000})}),input,spot);assert.equal(out.transit.directSeconds,21800);
+  // AMap's own wait in this route (20000 − 18000 = 2000 s) already covers the 30-minute station time, so nothing is added.
+  const out=await evaluateSpot(fake({routes:(o,d)=>d.name===station.name?[rail(3000)]:[direct],drive:()=>({duration:1000})}),input,spot);assert.equal(out.transit.directSeconds,20000);
+});
+test('rail routes keep 30 minutes at the station in total, counting the wait AMap already includes',async()=>{
+  const route=(gap)=>rail(5000+gap,{legs:[{mode:'步行',duration:600},{mode:'铁路',name:'G1',to:'无锡',toLocation:spot.location,duration:4400}]});
+  for(const [gap,buffer] of [[0,1800],[600,1200],[1800,0],[2600,0]]){
+    const out=await evaluateSpot(fake({routes:()=>[route(gap)],drive:()=>({duration:99999})}),input,spot);
+    assert.equal(out.transit.bufferSeconds,buffer,`gap ${gap}`);assert.equal(out.transit.seconds,5000+gap+buffer);
+  }
+  const bus=await evaluateSpot(fake({routes:()=>[{...route(600),hasRail:false}],drive:()=>({duration:99999})}),input,spot);assert.equal(bus.transit.bufferSeconds,0);
 });
 test('C7: outbound requests geometry, return never does and uses the actual reverse transfer',async()=>{
   const a=fake({routes:(o,d)=>[d.name===station.name?rail(1000):bus(9000)],drive:()=>({duration:600})}),seen=[];
