@@ -1,12 +1,33 @@
 let sdkLoading,loadedKey;
-const TIER={0:'#9aa5b1',1:'#16855f',2:'#0f7c99',3:'#2859e8',4:'#8a6a2c'};
+// Tier colours have one source: the --t0…--t4 variables in style.css, read once the page is styled.
+const TIER={};
+// Same test as app.js (contract C1): phones, landscape phones and windows narrower than 900px.
+export const COMPACT_MQ='(max-width:899px), (orientation:landscape) and (max-height:500px)';
+const compact=()=>typeof matchMedia==='function'&&matchMedia(COMPACT_MQ).matches;
+function readTiers(){
+  if(typeof document==='undefined'||typeof getComputedStyle!=='function')return;
+  const css=getComputedStyle(document.documentElement);
+  for(const k of [0,1,2,3,4]){const v=css.getPropertyValue('--t'+k).trim();if(v)TIER[k]=v;}
+}
+const tierColor=k=>{if(!TIER[0])readTiers();return TIER[k]||TIER[0];};
 const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const frame=fn=>typeof requestAnimationFrame==='function'?requestAnimationFrame(fn):setTimeout(fn,16);
 // A gentle quadratic arc between two "lng,lat" points, sampled for a Polyline.
 export function arc(from,to,bend=.18,steps=40){
   const [x1,y1]=from.split(',').map(Number),[x2,y2]=to.split(',').map(Number);
   const mx=(x1+x2)/2,my=(y1+y2)/2,dx=x2-x1,dy=y2-y1,cx=mx-dy*bend,cy=my+dx*bend,out=[];
   for(let i=0;i<=steps;i++){const t=i/steps,u=1-t;out.push([u*u*x1+2*u*t*cx+t*t*x2,u*u*y1+2*u*t*cy+t*t*y2]);}
   return out;
+}
+// How much of the map an overlay (result panel, planner sheet) covers, and from which side.
+// A panel wider than 80% of the map sitting in its lower half is a bottom sheet; otherwise its centre decides left or right.
+export function occlusion(el,map){
+  if(!el||el.hidden)return null;
+  const css=getComputedStyle(el);if(css.display==='none'||css.visibility==='hidden')return null;
+  const p=el.getBoundingClientRect(),l=Math.max(p.left,map.left),r=Math.min(p.right,map.right),t=Math.max(p.top,map.top),b=Math.min(p.bottom,map.bottom);
+  if(r<=l||b<=t)return null;
+  if(r-l>map.width*.8&&(t+b)/2>map.top+map.height/2)return {side:'bottom',amount:map.bottom-t};
+  return (l+r)/2<map.left+map.width/2?{side:'left',amount:r-map.left}:{side:'right',amount:map.right-l};
 }
 function loadSdk(config) {
   if(window.AMap){if(loadedKey!==config.key)return Promise.reject(new Error('JS Key 已变更，请刷新页面后重新加载地图。'));return Promise.resolve(window.AMap);}
@@ -28,7 +49,7 @@ function loadSdk(config) {
 export class InteractiveMap {
   constructor({container,empty,onPick,onSelect,onReady,onError}) {
     Object.assign(this,{container,empty,onPick,onSelect,onReady,onError});
-    this.map=null;this.ready=false;this.pending=null;this.markers=[];this.lines=[];this.pickMode=null;this.latest={points:[],legs:[],selected:null};
+    this.map=null;this.ready=false;this.pending=null;this.markers=[];this.pins=[];this.lines=[];this.pickMode=null;this.latest={points:[],legs:[],selected:null};
     // Normalize modern wheel events: the SDK's wheel handler does not respond in IAB.
     this.wheelDelta=0;
     container.addEventListener('wheel',event=>{
@@ -52,13 +73,15 @@ export class InteractiveMap {
       if(!response.ok)throw new Error(config.error?.message||'交互地图尚未配置。');
       const AMap=await loadSdk(config);
       if(this.map)this.map.destroy();
-      this.map=new AMap.Map(this.container,{viewMode:'2D',zoom:innerWidth<=760?4.2:4.6,center:innerWidth<=760?[113,26]:[112,33],resizeEnable:true,dragEnable:true,zoomEnable:true,scrollWheel:false,doubleClickZoom:true,touchZoom:true,keyboardEnable:true,animateEnable:!matchMedia('(prefers-reduced-motion: reduce)').matches});
+      readTiers();
+      const small=compact();
+      this.map=new AMap.Map(this.container,{viewMode:'2D',mapStyle:'amap://styles/whitesmoke',zoom:small?4.2:4.6,center:small?[113,26]:[112,33],resizeEnable:true,dragEnable:true,zoomEnable:true,scrollWheel:false,doubleClickZoom:true,touchZoom:true,keyboardEnable:true,animateEnable:!reducedMotion()});
       await new Promise((resolve,reject)=>{
         const timer=setTimeout(()=>reject(new Error('地图底图加载超时，请检查 Key 类型、白名单和网络。')),20000);
         this.map.on('complete',()=>{clearTimeout(timer);resolve();});
       });
       this.ready=true;this.empty.hidden=true;
-      const readView=()=>{const c=this.map.getCenter();this.container.dataset.center=`${c.lng.toFixed(6)},${c.lat.toFixed(6)}`;this.container.dataset.zoom=String(this.map.getZoom());};
+      const readView=()=>{const c=this.map.getCenter();this.container.dataset.center=`${c.lng.toFixed(6)},${c.lat.toFixed(6)}`;this.container.dataset.zoom=String(this.map.getZoom());this.declutterSoon();};
       this.map.on('moveend',readView);this.map.on('zoomend',readView);readView();
       this.map.on('resize',()=>this.fit());
       this.map.on('click',event=>{if(this.pickMode)this.onPick(this.pickMode,`${event.lnglat.lng.toFixed(6)},${event.lnglat.lat.toFixed(6)}`);});
@@ -71,34 +94,83 @@ export class InteractiveMap {
     }).finally(()=>{this.pending=null;});
     return this.pending;
   }
+  // Points follow contract C4: {location,label,time,tier,dim} (+origin, pending, comparisonIndex). The name may be
+  // cut short, the time never is. Compact layouts show only the time; the selected place shows its full name.
+  pinNode(p,selected) {
+    const button=document.createElement('button');button.type='button';
+    const isSelected=!p.origin&&selected!=null&&p.comparisonIndex===selected;
+    const name=p.label??p.name??'';
+    let time=p.time;
+    if(time==null&&p.mapLabel&&!p.origin)time=p.mapLabel.startsWith(name)?p.mapLabel.slice(name.length).replace(/^\s*·?\s*/,''):'';
+    if(time==null&&p.pending)time='查询中…';
+    button.className=`pin${p.origin?' origin':''}${p.tier?' tier-'+p.tier:''}${p.pending?' pending':''}${p.dim?' dim':''}${isSelected?' selected':''}${!p.origin&&!time?' no-time':''}`;
+    const span=(cls,text)=>{const s=document.createElement('span');s.className=cls;s.textContent=text;return s;};
+    if(p.origin)button.append(span('pin-time','出发'),span('pin-name','· '+name));
+    else button.append(span('pin-name',name),...(time?[span('pin-time',time)]:[]));
+    button.title=p.origin?'出发地：'+name:[name,time].filter(Boolean).join(' ');button.setAttribute('aria-label',button.title);
+    return {button,isSelected};
+  }
   render(points,legs,selected=null,fit=false,{spokes=[],ends=null}={}) {
     this.latest={points,legs,selected,opts:{spokes,ends}};
     if(!this.ready)return;
     const AMap=window.AMap;
     cancelAnimationFrame(this.animation);
-    this.map.remove([...this.markers,...this.lines]);this.markers=[];this.lines=[];
-    for(const p of points){
-      const button=document.createElement('button');button.type='button';button.className=`pin${p.origin?' origin':''}${p.tier?' tier-'+p.tier:''}${p.pending?' pending':''}${p.dim?' dim':''}${p.comparisonIndex===selected&&!p.origin?' selected':''}`;button.title=p.mapLabel||p.name;button.textContent=p.origin?'出发 · '+p.name:p.mapLabel||p.name;
+    this.map.remove([...this.markers,...this.lines]);this.markers=[];this.pins=[];this.lines=[];
+    points.forEach((p,index)=>{
+      const {button,isSelected}=this.pinNode(p,selected);
       button.addEventListener('click',e=>{e.stopPropagation();if(this.pickMode){this.onPick(this.pickMode,p.location);return;}if(!p.origin&&Number.isInteger(p.comparisonIndex))this.onSelect(p.comparisonIndex);});
-      const marker=new AMap.Marker({position:p.location.split(',').map(Number),content:button,anchor:'bottom-center',bubble:false,zIndex:p.origin?120:p.dim?110:130});
-      this.markers.push(marker);
-    }
+      const z=isSelected?135:p.origin?120:p.dim?110:130;
+      const marker=new AMap.Marker({position:p.location.split(',').map(Number),content:button,anchor:'bottom-center',bubble:false,zIndex:z});
+      this.markers.push(marker);this.pins.push({el:button,marker,z,index,rank:isSelected?0:p.origin?1:p.dim?3:2});
+    });
     // Spokes: one arc from the origin to each destination, coloured by one-way time tier.
+    // Only solid (public transport) arcs get a white casing; on dashed arcs it would read as a white band.
     const grow=[];
     for(const sp of spokes){
-      const full=arc(sp.from,sp.to),animate=sp.animate&&!reducedMotion();
-      const line=new AMap.Polyline({path:animate?full.slice(0,2):full,strokeColor:TIER[sp.tier]||TIER[0],strokeWeight:sp.index===selected?6:3.5,strokeOpacity:selected==null||sp.index===selected?.9:.25,strokeStyle:sp.reference||sp.drive?'dashed':'solid',strokeDasharray:sp.drive?[2,7]:[10,7],lineJoin:'round',lineCap:'round',showDir:!sp.reference&&!sp.drive,bubble:true,zIndex:40});
+      const full=arc(sp.from,sp.to),animate=sp.animate&&!reducedMotion(),solid=!sp.reference&&!sp.drive;
+      const line=new AMap.Polyline({path:animate?full.slice(0,2):full,strokeColor:tierColor(sp.tier),strokeWeight:sp.index===selected?6:3.5,strokeOpacity:selected==null||sp.index===selected?.9:.25,strokeStyle:solid?'solid':'dashed',strokeDasharray:sp.drive?[2,7]:[10,7],lineJoin:'round',lineCap:'round',showDir:solid,...(solid?{isOutline:true,outlineColor:'#ffffff',borderWeight:2}:{}),bubble:true,zIndex:40});
       if(Number.isInteger(sp.index))line.on('click',()=>this.onSelect(sp.index));
       this.lines.push(line);if(animate)grow.push({line,full});
     }
-    // Selected route: real metro/bus/walk geometry; dashed connectors where AMap gives no shape (rail between stations).
-    let last=ends?.from?ends.from.split(',').map(Number):null;
-    const connect=to=>{if(last&&to&&Math.hypot(last[0]-to[0],last[1]-to[1])>0.003)this.lines.push(new AMap.Polyline({path:arc(last.join(','),to.join(','),.08),strokeColor:TIER[ends?.tier]||'#2859e8',strokeWeight:4,strokeStyle:'dashed',strokeDasharray:[12,8],strokeOpacity:.9,bubble:false,zIndex:45}));};
-    for(const leg of legs){if(!leg.path?.length)continue;const path=leg.path.map(p=>p.split(',').map(Number));connect(path[0]);this.lines.push(new AMap.Polyline({path,strokeColor:leg.mode==='步行'?'#7b8794':'#2859e8',strokeWeight:leg.mode==='步行'?3:5,strokeOpacity:.95,strokeStyle:leg.mode==='步行'?'dashed':'solid',lineJoin:'round',lineCap:'round',bubble:false,zIndex:50}));last=path[path.length-1];}
-    if(ends?.to)connect(ends.to.split(',').map(Number));
+    // Selected route: real metro/bus/drive/taxi geometry in the tier colour, walks in grey; dashed connectors where
+    // AMap gives no shape (rail between stations).
+    const routeColor=tierColor(ends?.tier);
+    const toPoint=p=>typeof p==='string'?p.split(',').map(Number):p;
+    let last=ends?.from?toPoint(ends.from):null;
+    const connect=to=>{if(last&&to&&Math.hypot(last[0]-to[0],last[1]-to[1])>0.003)this.lines.push(new AMap.Polyline({path:arc(last.join(','),to.join(','),.08),strokeColor:routeColor,strokeWeight:4,strokeStyle:'dashed',strokeDasharray:[12,8],strokeOpacity:.9,bubble:false,zIndex:45}));};
+    for(const leg of legs){
+      if(!leg.path?.length)continue;
+      const path=leg.path.map(toPoint),walk=leg.mode==='步行';connect(path[0]);
+      this.lines.push(new AMap.Polyline({path,strokeColor:walk?'#7b8794':routeColor,strokeWeight:walk?3:5,strokeOpacity:.95,strokeStyle:walk?'dashed':'solid',lineJoin:'round',lineCap:'round',bubble:false,zIndex:50}));
+      last=path[path.length-1];
+    }
+    if(ends?.to)connect(toPoint(ends.to));
     this.map.add([...this.lines,...this.markers]);
     if(grow.length){const start=performance.now();const step=now=>{const k=Math.min(1,(now-start)/700);for(const g of grow)g.line.setPath(g.full.slice(0,Math.max(2,Math.ceil(g.full.length*k))));if(k<1)this.animation=requestAnimationFrame(step);};this.animation=requestAnimationFrame(step);}
-    if(fit)this.fit();
+    if(fit)this.fit();else this.declutterSoon();
+  }
+  // Space the markers must keep clear of: the top bar, the floating controls and whatever panel covers the map.
+  padding() {
+    const rect=this.container.getBoundingClientRect(),small=compact();
+    const bar=document.querySelector('.map-topbar')?.getBoundingClientRect();
+    const pad={top:small?56:Math.round((bar&&bar.height?bar.bottom-rect.top:62)+8),bottom:small?24:110,left:small?24:80,right:small?56:72,sheet:false};
+    // A label hangs above its point, so a bottom sheet needs only 8px; beside a side panel half a label also has to fit.
+    const half=small?36:56;
+    for(const sel of ['#result-section','#planner']){
+      const o=occlusion(document.querySelector(sel),rect);if(!o)continue;
+      pad[o.side]=Math.max(pad[o.side],Math.round(o.amount)+8+(o.side==='bottom'?0:half));
+      if(o.side==='bottom'&&sel==='#result-section')pad.sheet=true;
+    }
+    // The legend and a showing toast are strips: keep labels above or below them, unless that leaves under 120px.
+    const panels={top:pad.top,bottom:pad.bottom};
+    for(const el of [document.querySelector('.map-legend'),document.querySelector('#feedback')]){
+      if(!el||!el.textContent.trim()||!occlusion(el,rect))continue;
+      const r=el.getBoundingClientRect();
+      if((r.top+r.bottom)/2>rect.top+rect.height/2)pad.bottom=Math.max(pad.bottom,Math.round(rect.bottom-r.top)+8);
+      else pad.top=Math.max(pad.top,Math.round(r.bottom-rect.top)+36);// labels rise about 28px above their point
+    }
+    if(rect.height-pad.top-pad.bottom<120)Object.assign(pad,panels);
+    return pad;
   }
   fit() {
     if(!this.ready||!this.container.clientWidth||!this.container.clientHeight)return;
@@ -106,12 +178,39 @@ export class InteractiveMap {
     // The SDK observes layout asynchronously. Its resize event will retry the fit.
     if(size.width!==this.container.clientWidth||size.height!==this.container.clientHeight)return;
     this.viewSize=`${this.container.clientWidth}x${this.container.clientHeight}`;
-    const panel=document.querySelector('#result-section'),rect=this.container.getBoundingClientRect();
-    let top=150,right=65,bottom=110,left=65;
-    if(!panel.hidden){const p=panel.getBoundingClientRect();if(innerWidth>760)right=Math.max(65,rect.right-p.left+100);else if(document.querySelector('#explore').classList.contains('map-mode'))bottom=Math.max(110,rect.bottom-p.top+45);}
-    const sheet=document.querySelector('#planner');if(innerWidth<=760&&sheet&&sheet.offsetParent){bottom=Math.max(110,rect.bottom-sheet.getBoundingClientRect().top+40);}
-    right=Math.min(right,rect.width-120);bottom=Math.min(bottom,rect.height-120);
-    if(this.markers.length)this.map.setFitView(this.markers,true,[top,bottom,left,right],this.markers.length===1?13:15);
+    // When the bottom sheet would leave the map less than 120px, lower the sheet (.map-peek) and measure again.
+    const shell=document.querySelector('#explore'),panel=document.querySelector('#result-section'),scroll=panel?.scrollTop;
+    shell?.classList.remove('map-peek');
+    let pad=this.padding();
+    if(pad.sheet&&this.container.clientHeight-pad.top-pad.bottom<120){shell?.classList.add('map-peek');pad=this.padding();}
+    if(panel&&scroll!=null)panel.scrollTop=scroll;
+    const points=this.latest.points||[];
+    // Places over the limit (dim) stay on the map but do not set the view, unless nothing else would be framed.
+    let frame=this.markers.filter((m,i)=>!points[i]?.dim);
+    if(frame.length<2&&this.markers.length>frame.length)frame=this.markers;
+    if(!frame.length)return;
+    const avoid=[pad.top,pad.bottom,pad.left,pad.right],maxZoom=frame.length===1?13:15;
+    this.map.setFitView(frame,true,avoid,maxZoom);
+    if(this.outside(frame,pad))this.map.setFitView(frame,true,avoid,maxZoom);
+    this.declutterSoon();
+  }
+  outside(markers,pad) {
+    const w=this.container.clientWidth,h=this.container.clientHeight;
+    return markers.some(m=>{const px=this.map.lngLatToContainer(m.getPosition()),x=px.getX?px.getX():px.x,y=px.getY?px.getY():px.y;return x<pad.left-2||x>w-pad.right+2||y<pad.top-2||y>h-pad.bottom+2;});
+  }
+  declutterSoon() {if(this.declutterFrame)return;this.declutterFrame=frame(()=>frame(()=>{this.declutterFrame=null;this.declutter();}));}
+  // Labels are compared in order (selected, origin, places within the limit, places over it); a label covered by one
+  // kept before it shrinks to a tier-coloured dot (.pin.collapsed) that sits on top.
+  declutter() {
+    if(!this.ready||!this.pins.length)return;
+    const kept=[];
+    for(const pin of [...this.pins].sort((a,b)=>a.rank-b.rank||a.index-b.index)){
+      pin.el.classList.remove('collapsed');
+      const r=pin.el.getBoundingClientRect();if(!r.width)continue;
+      const covered=pin.rank>1&&kept.some(k=>r.left<k.right-1&&r.right>k.left+1&&r.top<k.bottom-1&&r.bottom>k.top+1);
+      if(covered){pin.el.classList.add('collapsed');pin.marker.setzIndex(140);}
+      else{kept.push(r);pin.marker.setzIndex(pin.z);}
+    }
   }
   resize() {
     if(!this.ready||!this.container.clientWidth||!this.container.clientHeight)return;

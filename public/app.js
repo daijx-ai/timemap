@@ -1,48 +1,101 @@
-import {InteractiveMap} from './map.js?v=0.7.0';
-import {duration,fmtShort} from './format.js?v=0.7.0';
-import {examplesFor} from './examples.js?v=0.7.0';
+import {InteractiveMap} from './map.js?v=0.8.0';
+import {duration,fitsWithin,netSeconds,contrast,pickMode} from './format.js?v=0.8.0';
+import {examplesFor} from './examples.js?v=0.8.0';
 const $=s=>document.querySelector(s);
-const state={origin:null,busy:false,searchSeq:{origin:0,direct:0},map:{pick:null,points:[],legs:[],spokes:[],ends:null},session:null,selected:null};
-const mapView=new InteractiveMap({container:$('#map-sdk'),empty:$('#map-empty'),onPick:pickMapLocation,onSelect:i=>selectSpot(i),onReady:()=>{connectionStatus();},onError:m=>feedback(m,true)});
+// Compact layout, shared with style.css (contract C1): phones, portrait tablets up to 899px and short landscape screens.
+const COMPACT_MQ='(max-width:899px), (orientation:landscape) and (max-height:500px)';const isCompact=()=>matchMedia(COMPACT_MQ).matches;
+const state={origin:null,busy:false,searchSeq:{origin:0,direct:0},map:{pick:null,points:[],legs:[],spokes:[],ends:null},session:null,selected:null,mapFailed:false};
+const mapView=new InteractiveMap({container:$('#map-sdk'),empty:$('#map-empty'),onPick:pickMapLocation,onSelect:i=>selectSpot(i),onReady:()=>{state.mapFailed=false;connectionStatus();},onError:m=>{state.mapFailed=true;$('#connection-notice').hidden=false;feedback(m,true);connectionStatus();}});
 
 // ---------- helpers ----------
 function node(tag,attrs={},...children){const n=document.createElement(tag);for(const [k,v]of Object.entries(attrs)){if(v===null||v===undefined||v===false)continue;if(k==='class')n.className=v;else if(k.startsWith('on'))n.addEventListener(k.slice(2),v);else n.setAttribute(k,v===true?'':v);}for(const c of children.flat()){if(c!==null&&c!==undefined&&c!==false)n.append(c instanceof Node?c:document.createTextNode(String(c)));}return n;}
 function icon(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),use=document.createElementNS('http://www.w3.org/2000/svg','use');svg.setAttribute('class','icon');svg.setAttribute('aria-hidden','true');use.setAttribute('href','/icons.svg#'+name);svg.append(use);return svg;}
 const money=v=>v==null?'':`¥${Number(v).toFixed(0)}`;
 const dateTime=v=>v?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(v)):'';
-const clockTime=v=>/^\d{4}$/.test(v)?v.slice(0,2)+':'+v.slice(2):v;
-const tierOf=s=>s==null?0:s<=3600?1:s<=7200?2:s<=10800?3:4;
+const tierOf=s=>s==null?0:fitsWithin(s,1)?1:fitsWithin(s,2)?2:fitsWithin(s,3)?3:4;
 const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let toastTimer;
-function feedback(text,error=false){clearTimeout(toastTimer);$('#feedback').textContent=text;$('#feedback').classList.toggle('error',error);if(text&&!error)toastTimer=setTimeout(()=>{$('#feedback').textContent='';},6000);}
+// Screen readers hear progress through #sr-status, which stays outside any panel that may be hidden.
+function announce(text){const sr=$('#sr-status');if(sr&&text)sr.textContent=text;}
+function feedback(text,error=false){clearTimeout(toastTimer);$('#feedback').textContent=text;$('#feedback').classList.toggle('error',error);announce(text);if(text&&!error)toastTimer=setTimeout(()=>{$('#feedback').textContent='';},6000);}
 async function api(path,data){let response;try{response=await fetch(path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}catch{throw new Error('网络连接失败，请检查网络后重试。');}let body;try{body=await response.json();}catch{throw new Error('服务返回了无法读取的内容，请重试。');}if(!response.ok){const err=new Error(body.error?.message||'请求失败。');err.code=body.error?.code;throw err;}return body;}
 function mapMode(on){$('#explore').classList.toggle('map-mode',on);requestAnimationFrame(()=>mapView.resize());}
-function connectionStatus(){$('#connection-notice').hidden=mapView.ready;$('#service-status').textContent=mapView.ready?'':'地图加载中…';$('.status-dot').classList.toggle('connected',mapView.ready);}
+// Only hides the notice: it is shown by onError when the map really fails, not while it is still loading.
+function connectionStatus(){
+  if(mapView.ready)$('#connection-notice').hidden=true;
+  $('#service-status').textContent=mapView.ready?'':state.mapFailed?'地图没有连上':'地图加载中…';
+  const dot=$('.status-dot'),label=mapView.ready?'地图已连接':state.mapFailed?'地图没有连上':'地图加载中';
+  dot.classList.toggle('connected',mapView.ready);dot.setAttribute('role','img');dot.title=label;dot.setAttribute('aria-label',label);
+}
 function fitMap(){mapView.render(state.map.points,state.map.legs,state.selected,true,{spokes:state.map.spokes,ends:state.map.ends});}
 function drawMap(){mapView.render(state.map.points,state.map.legs,state.selected,false,{spokes:state.map.spokes,ends:state.map.ends});}
 // "浙江省嘉兴市南湖区南湖街道烟雨路" -> "嘉兴市南湖区".
 function shortPlace(addr){const m=String(addr||'').replace(/^.+?(省|自治区)/,'').match(/^(.+?(市|自治州|地区|盟))?(.+?(区|县|市|旗))?/);const v=((m?.[1]||'')+(m?.[3]||'')).trim();return v||String(addr||'');}
+const originPoint=o=>({...o,origin:true,label:o.name,time:''});
+
+// ---------- preferences: labels ----------
+const prefs={styles:['classic'],days:'weekend',hours:3,mode:'any'};
+const STYLE_LABEL={classic:'经典名胜',town:'古镇水乡',nature:'名山看海',temple:'寺庙石窟',food:'逛吃老街',museum:'博物馆'};
+const DAYS_LABEL={day:'当天往返',weekend:'周末两天',short:'3–4 天',long:'5–7 天'};
+const DAY_HOURS={day:2,weekend:3,short:4,long:5};
+const MODE_LABEL={any:'高铁和自驾都看',rail:'优先高铁',drive:'优先自驾'};
+const STYLE_DESC={classic:'5A 地标 · 世界遗产',town:'水乡古镇 · 老街',nature:'名山 · 湖泊海岛',temple:'千年古寺 · 石窟',food:'历史街区 · 地道小吃',museum:'博物馆 · 考古遗址'};
+const daysOf=s=>DAYS_LABEL[s.prefs?.days]||'';
 
 // ---------- saved sessions (this browser only) ----------
-const STORE='timemap.sessions';
-function readSessions(){try{const v=JSON.parse(localStorage.getItem(STORE)||'[]');return Array.isArray(v)?v.filter(s=>s&&s.id&&Array.isArray(s.rounds)):[];}catch{return [];}}
-function storeSession(s){try{localStorage.setItem(STORE,JSON.stringify([s,...readSessions().filter(x=>x.id!==s.id)].slice(0,20)));}catch{feedback('浏览器不允许保存（可能是隐私模式），这次结果不会保留。',true);}refreshSaved();}
+const STORE='timemap.sessions',KEEP=10;
+const daysForHours=h=>h<=2?'day':h>=5?'long':h>=4?'short':'weekend';
+// Sessions saved by older versions or interrupted mid-round are tidied on read so they never show "排队中" forever.
+function normalizeSession(s){
+  const p=s.prefs||{},days=p.days==='three'?'short':DAYS_LABEL[p.days]?p.days:daysForHours(Number(p.hours)||3);
+  const styles=(Array.isArray(p.styles)?p.styles:[]).filter(x=>STYLE_LABEL[x]);
+  s.prefs={...p,styles:styles.length?styles:['classic'],days,hours:Number(p.hours)||DAY_HOURS[days],mode:MODE_LABEL[p.mode]?p.mode:'any',note:p.note||''};
+  s.liked=Array.isArray(s.liked)?s.liked:[];s.rejected=Array.isArray(s.rejected)?s.rejected:[];
+  for(const r of s.rounds){if(r.summary==null)r.summary='';if(!Array.isArray(r.directions))r.directions=[];if(!Array.isArray(r.weather))r.weather=[];if(!Array.isArray(r.spots))r.spots=[];
+    for(const x of r.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error='上次没查完';}}
+  return s;
+}
+function readSessions(){try{const v=JSON.parse(localStorage.getItem(STORE)||'[]');return Array.isArray(v)?v.filter(s=>s&&s.id&&Array.isArray(s.rounds)&&s.origin?.name).map(normalizeSession):[];}catch{return [];}}
+let storeWarned=null;
+function storeSession(s){
+  const list=[s,...readSessions().filter(x=>x.id!==s.id)].slice(0,KEEP);let removed=0;
+  for(;;){
+    try{localStorage.setItem(STORE,JSON.stringify(list));break;}
+    catch(e){
+      const full=e?.name==='QuotaExceededError'||e?.name==='NS_ERROR_DOM_QUOTA_REACHED'||e?.code===22;
+      // Full storage: drop the oldest saved result and try again, keeping at least this one.
+      if(full&&list.length>1){list.pop();removed++;continue;}
+      if(storeWarned!==s.id){storeWarned=s.id;feedback(full?'浏览器存储空间满了，这次结果没能保存。':'浏览器不允许保存（可能是隐私模式），这次结果不会保留。',true);}
+      refreshSaved();return;
+    }
+  }
+  if(removed&&storeWarned!==s.id){storeWarned=s.id;feedback(`存储空间满了，已删除最早的 ${removed} 条`);}
+  refreshSaved();
+}
+// Deleting cannot be undone, so the first tap only asks; a second tap within 4 seconds deletes.
+function confirmDelete(button,id){
+  if(button.classList.contains('confirm')){deleteSaved(id);return;}
+  button.classList.add('confirm');button.textContent='再点一次删除';
+  setTimeout(()=>{if(button.isConnected){button.classList.remove('confirm');button.textContent='删除';}},4000);
+}
+function deleteSaved(id){try{localStorage.setItem(STORE,JSON.stringify(readSessions().filter(x=>x.id!==id)));}catch{}refreshSaved();}
 function refreshSaved(){const list=readSessions();$('#saved-count').textContent=list.length;renderSaved(list);}
 
 // ---------- step 1: where from ----------
 function updateAskOrigin(){
   const o=state.origin;$('#origin-chosen').hidden=!o;$('#origin-pick').hidden=!!o;$('#step-origin').classList.toggle('done',!!o);
   if(o){$('#origin-chosen-name').textContent=o.name;$('#origin-chosen-addr').textContent=o.address&&o.address!==o.name?o.address:'';$('#origin-alert').hidden=true;$('#ask-origin-results').replaceChildren();}
-  $('#ask-send').disabled=!o||state.busy;$('#ask-hint').textContent=o?'约 20–40 秒，景点会陆续出现在地图上':'先在上面选好出发地';$('#ask-hint').classList.toggle('ready',!!o);
+  $('#ask-send').disabled=!o||state.busy;$('#ask-hint').textContent=o?'第一个景点约 5 秒出现，全部约半分钟':'先在上面选好出发地';$('#ask-hint').classList.toggle('ready',!!o);
 }
 function originAlert(text){const box=$('#origin-alert');box.hidden=false;box.replaceChildren(icon('circle-alert'),node('span',{},text));}
 async function setOrigin(p){
   $('#origin-alert').hidden=true;const seq=++state.searchSeq.origin;
   try{if(!p.citycode){const r=await api('/api/location',{location:p.location});p={...r.point,name:p.name,address:p.address||r.point.name};}}catch(e){originAlert(e.message);return;}
   if(seq!==state.searchSeq.origin)return;
-  state.origin=p;updateAskOrigin();prefsChanged();state.map={...state.map,points:[{...p,origin:true}],spokes:[],legs:[],ends:null};state.selected=null;fitMap();
+  state.origin=p;updateAskOrigin();prefsChanged();state.map={...state.map,points:[originPoint(p)],spokes:[],legs:[],ends:null};state.selected=null;fitMap();
 }
-function locateBusy(on){const b=$('#ask-locate');b.disabled=on;b.classList.toggle('loading',on);b.replaceChildren(icon(on?'loader-circle':'locate-fixed'),node('span',{},on?'正在定位，请在浏览器弹窗里点“允许”…':'使用我的当前位置'));}
+function locateBusy(on){const b=$('#ask-locate');b.disabled=on;b.classList.toggle('loading',on);b.replaceChildren(icon(on?'loader-circle':'locate-fixed'),node('span',{},on?'正在定位，请在浏览器弹窗里点“允许”…':'用当前位置'));}
 $('#ask-locate').addEventListener('click',()=>{
   if(!navigator.geolocation){originAlert('这个浏览器不支持定位。直接在上面的输入框搜地点，或点下面的常用城市。');$('#ask-origin-input').focus();return;}
   locateBusy(true);
@@ -54,7 +107,10 @@ function searchBox(input,out,onPick,seqKey){
   const run=async()=>{const q=input.value.trim();if(q.length<2){out.replaceChildren();return;}const seq=++state.searchSeq[seqKey];out.replaceChildren(node('p',{class:'origin-searching'},icon('loader-circle'),'正在搜索…'));
     try{const r=await api('/api/places?q='+encodeURIComponent(q));if(seq!==state.searchSeq[seqKey])return;out.replaceChildren(...(r.points.length?r.points.slice(0,6).map(p=>node('button',{type:'button',role:'option',onclick:()=>{out.replaceChildren();onPick(p);}},icon('map-pin'),node('span',{},p.name,node('small',{},p.address)))):[node('p',{class:'origin-searching'},'没找到，换个说法试试，比如加上城市名。')]));}
     catch(e){if(seq===state.searchSeq[seqKey])out.replaceChildren(node('p',{class:'origin-searching error'},e.message));}};
-  input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(run,350);});
+  const later=()=>{clearTimeout(timer);timer=setTimeout(run,350);};
+  // Pinyin input fires input events for every keystroke of an unfinished word; search once the word is chosen.
+  input.addEventListener('input',e=>{if(e.isComposing)return;later();});
+  input.addEventListener('compositionend',later);
   input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();clearTimeout(timer);run();}});
 }
 searchBox($('#ask-origin-input'),$('#ask-origin-results'),p=>setOrigin(p),'origin');
@@ -69,25 +125,30 @@ async function pickMapLocation(which,location){
 }
 
 // ---------- step 2: preferences ----------
-const prefs={styles:['classic'],days:'weekend',hours:3,mode:'any'};
-const STYLE_LABEL={classic:'经典名胜',town:'古镇水乡',nature:'名山看海',temple:'寺庙石窟',food:'逛吃老街',museum:'博物馆'};
-const DAYS_LABEL={day:'当天往返',weekend:'周末两天',short:'3–4 天',long:'5–7 天'};
-const DAY_HOURS={day:2,weekend:3,short:4,long:5};
-const MODE_LABEL={any:'高铁和自驾都看',rail:'优先高铁',drive:'优先自驾'};
-const STYLE_DESC={classic:'5A 地标 · 世界遗产',town:'水乡古镇 · 老街',nature:'名山 · 湖泊海岛',temple:'千年古寺 · 石窟',food:'历史街区 · 地道小吃',museum:'博物馆 · 考古遗址'};
-// Straight-line reach used for card examples; matches the server's limit (250 km/h by rail, 90 km/h by car).
-const reachOf=p=>p.hours*(p.mode==='drive'?90:250);
-function updateExamples(){for(const card of document.querySelectorAll('.style-card')){const names=examplesFor(card.dataset.style,state.origin,reachOf(prefs));card.querySelector('[data-examples]').textContent=names.length?names.join(' · '):STYLE_DESC[card.dataset.style];}}
+// Whole place names only: drop the last name until the line fits instead of cutting one in half ("苏州博…").
+function updateExamples(){
+  for(const card of document.querySelectorAll('.style-card')){
+    const span=card.querySelector('[data-examples]'),names=examplesFor(card.dataset.style,state.origin,prefs.hours,prefs.mode),items=names.length?names:STYLE_DESC[card.dataset.style].split(' · ');
+    let k=items.length;span.textContent=items.join(' · ');
+    while(k>1&&span.scrollWidth>span.clientWidth){k--;span.textContent=items.slice(0,k).join(' · ');}
+  }
+}
+let gridWidth=0;
+if('ResizeObserver' in window)new ResizeObserver(([e])=>{const w=Math.round(e.contentRect.width);if(w!==gridWidth){gridWidth=w;updateExamples();}}).observe($('.style-grid'));
 function updatePreview(){
   const el=$('#prefs-preview');if(!state.origin){el.hidden=true;return;}
   el.hidden=false;const warn=prefs.days==='day'&&prefs.hours>=4?' · 当天来回路上较久，建议至少住一晚':'';
   el.textContent=`从${state.origin.name}出发 · ${DAYS_LABEL[prefs.days]} · 单程 ${prefs.hours} 小时内 · ${MODE_LABEL[prefs.mode]} · ${prefs.styles.map(x=>STYLE_LABEL[x]).join('、')}${warn}`;
 }
 function prefsChanged(){updateExamples();updatePreview();}
+function syncStyleCards(){document.querySelectorAll('.style-card').forEach(x=>x.setAttribute('aria-pressed',String(prefs.styles.includes(x.dataset.style))));}
+// The page opens with 经典名胜 chosen; the first click on another style replaces it instead of adding to it.
+let stylesTouched=false;
 for(const b of document.querySelectorAll('.style-card'))b.addEventListener('click',()=>{
   const v=b.dataset.style,i=prefs.styles.indexOf(v);
-  if(i>=0){if(prefs.styles.length>1)prefs.styles.splice(i,1);}else{prefs.styles.push(v);if(prefs.styles.length>2)prefs.styles.shift();}
-  document.querySelectorAll('.style-card').forEach(x=>x.setAttribute('aria-pressed',String(prefs.styles.includes(x.dataset.style))));prefsChanged();
+  if(!stylesTouched&&v!=='classic'&&prefs.styles.length===1&&prefs.styles[0]==='classic')prefs.styles=[v];
+  else if(i>=0){if(prefs.styles.length>1)prefs.styles.splice(i,1);}else{prefs.styles.push(v);if(prefs.styles.length>2)prefs.styles.shift();}
+  stylesTouched=true;syncStyleCards();prefsChanged();
 });
 function pressSeg(name,value){document.querySelectorAll(`[data-group="${name}"] button`).forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.v===String(value))));}
 for(const group of document.querySelectorAll('.seg'))for(const b of group.querySelectorAll('button'))b.addEventListener('click',()=>{
@@ -96,181 +157,445 @@ for(const group of document.querySelectorAll('.seg'))for(const b of group.queryS
   if(g==='days'){prefs.hours=DAY_HOURS[b.dataset.v];pressSeg('hours',prefs.hours);}
   prefsChanged();
 });
+// Puts a session's conditions back into the form, so what the left panel shows is what the next search uses.
+function showPrefs(p){
+  Object.assign(prefs,{styles:[...(p.styles?.length?p.styles:['classic'])],days:DAYS_LABEL[p.days]?p.days:'weekend',hours:p.hours||DAY_HOURS[p.days]||3,mode:MODE_LABEL[p.mode]?p.mode:'any'});
+  syncStyleCards();pressSeg('days',prefs.days);pressSeg('hours',prefs.hours);pressSeg('mode',prefs.mode);prefsChanged();
+}
 const currentPrefs=()=>({...prefs,styles:[...prefs.styles],note:$('#ask-input').value.trim()});
 $('#ask-form').addEventListener('submit',e=>{e.preventDefault();if(!state.origin){originAlert('先选好出发地：可以定位、输入地点，或点一个常用城市。');return;}startSession();});
 
 // ---------- progress ----------
-const STEPS=['挑选景点','查路线耗时','生成推荐'];
-const progress={timer:null,start:0,step:0,headline:'',final:null};
+const STEPS=['AI 挑地方','高德查单程','查天气、写总结'];
+const progress={timer:null,start:0,step:0,headline:'',final:null,note:''};
 function progressNode(compact){
   const p=progress,secs=Math.round((Date.now()-p.start)/1000);
   return node('div',{class:'ask-progress'+(compact?' compact':'')},
     node('div',{class:'ap-head'},node('span',{class:'ap-spin','aria-hidden':'true'}),node('strong',{},p.headline||STEPS[Math.min(p.step,2)]+'…'),node('span',{class:'ap-time'},`${secs} 秒`)),
     node('ol',{class:'ap-steps'},STEPS.map((label,i)=>node('li',{class:i<p.step?'done':i===p.step?'active':'todo'},node('i',{'aria-hidden':'true'},i<p.step?'✓':String(i+1)),label))));
 }
-function renderProgress(){const p=progress;if(!p.start)return;if(p.final){$('#ask-log').replaceChildren(node('p',{class:p.final.kind},p.final.text));$('#map-progress').hidden=true;return;}$('#ask-log').replaceChildren(progressNode(false));$('#map-progress').hidden=false;$('#map-progress').replaceChildren(progressNode(true));}
-function startProgress(){clearInterval(progress.timer);Object.assign(progress,{start:Date.now(),step:0,headline:'',final:null});progress.timer=setInterval(renderProgress,1000);renderProgress();}
-function endProgress(text,kind){clearInterval(progress.timer);progress.final={text,kind};renderProgress();}
-function setBusy(on){state.busy=on;$('#ask-form').classList.toggle('busy',on);$('#ask-send').disabled=on||!state.origin;$('#ask-send').replaceChildren(node('span',{},on?'正在查路线，约 20–40 秒…':state.session?'按新条件重新找':'找找能去哪'),icon(on?'loader-circle':'arrow-right'));document.querySelectorAll('#next-round button').forEach(b=>b.disabled=on);}
+function renderProgress(){
+  const p=progress;if(!p.start)return;
+  if(state.busy)busyButton();
+  if(p.final){$('#ask-log').replaceChildren(node('p',{class:p.final.kind},p.final.text));$('#map-progress').hidden=true;return;}
+  $('#ask-log').replaceChildren(progressNode(false));$('#map-progress').hidden=false;$('#map-progress').replaceChildren(progressNode(true));
+  const box=$('#results .round-progress');if(box)box.replaceChildren(progressNode(false),node('p',{},p.note));
+}
+function startProgress(){clearInterval(progress.timer);Object.assign(progress,{start:Date.now(),step:0,headline:'',final:null,note:''});progress.timer=setInterval(renderProgress,1000);renderProgress();}
+function endProgress(text,kind){clearInterval(progress.timer);progress.final={text,kind};renderProgress();announce(text);}
+function busyButton(){const text=progress.step===0?'AI 正在挑地方…':'正在查路线…',b=$('#ask-send');if(b.textContent!==text)b.replaceChildren(node('span',{},text),icon('loader-circle'));}
+function setBusy(on){
+  state.busy=on;$('#ask-form').classList.toggle('busy',on);$('#ask-send').disabled=on||!state.origin;
+  if(on)busyButton();else $('#ask-send').replaceChildren(node('span',{},state.session?.rounds.length?'按新条件重新找':'找找能去哪'),icon('arrow-right'));
+  document.querySelectorAll('#next-round button,#next-round input').forEach(b=>b.disabled=on);
+}
 
 // ---------- rounds ----------
 const FATAL=['NOT_CONFIGURED','PROVIDER_AUTH','PROVIDER_LIMIT','RATE_LIMITED','DAILY_LIMIT','AI_UNAVAILABLE','AI_NOT_CONFIGURED'];
-const allNames=s=>s.rounds.flatMap(r=>r.spots.map(x=>x.spot.name));
-function effMode(item,mode){const l=item.leg;if(!l)return null;if(mode==='rail'&&l.transit)return 'transit';if(mode==='drive'&&l.drive)return 'drive';return l.fastest;}
-function effSeconds(item,mode){const l=item.leg;if(!l)return null;if(mode==='rail'&&l.transit)return l.transit.seconds;if(mode==='drive'&&l.drive)return l.drive.seconds;return l.fastSeconds;}
-function rankRound(s,r){const m=s.prefs.mode,max=s.prefs.hours*3600;r.spots.sort((a,b)=>{const ea=effSeconds(a,m),eb=effSeconds(b,m),fa=ea!=null&&ea<=max,fb=eb!=null&&eb<=max;return (fb-fa)||((ea??1e9)-(eb??1e9));});}
-async function startSession(){state.session={id:crypto.randomUUID(),savedAt:new Date().toISOString(),origin:state.origin,prefs:currentPrefs(),rounds:[],liked:[],rejected:[]};await runRound({});}
-async function runRound({direction=''}){
+// Errors that make the whole round meaningless; anything else (rate limits) keeps the places already checked.
+const wholeRound=e=>['NOT_CONFIGURED','PROVIDER_AUTH'].includes(e?.code)||/^AI_/.test(e?.code||'');
+const lastRound=s=>s?.rounds[s.rounds.length-1];
+const pick=(s,x)=>pickMode(x.leg,s.prefs.mode,s.prefs.hours);
+const minutesOf=sec=>sec==null?null:Math.round(sec/60);
+// Fitting places first, then by the time the card shows. The selected card keeps its selection across the re-sort.
+function sortRound(s,r){
+  const sel=state.selected!=null?r.spots[state.selected]?.spot.name:null,key=new Map(r.spots.map(x=>{const p=pick(s,x);return [x,[p.fits?0:1,p.seconds??1e9]];}));
+  r.spots.sort((a,b)=>key.get(a)[0]-key.get(b)[0]||key.get(a)[1]-key.get(b)[1]);
+  if(sel!=null){const i=r.spots.findIndex(x=>x.spot.name===sel);state.selected=i<0?null:i;}
+}
+// The planner remembers places by name and position (contract C8), so it can skip near-duplicates of rejected ones.
+function placeRef(s,x){return {name:x.spot.name,amapName:x.spot.amapName||x.spot.name,location:x.spot.location,straightKm:x.straightKm,minutes:minutesOf(pick(s,x).seconds)};}
+function refsOf(s,names){const all=s.rounds.flatMap(r=>r.spots);return names.map(n=>{const x=all.findLast(v=>v.spot.name===n);return x?placeRef(s,x):{name:n,amapName:n,location:'',straightKm:null,minutes:null};});}
+function checkedText(c,n){
+  if(!c||c.proposed==null)return `已挑出 ${n} 个地方，正在查路线`;
+  const filled=c.filled||0;return `AI 提议 ${c.proposed} 个 → 高德核对后保留 ${Math.max(0,(c.kept??n)-filled)} 个${filled?`，另从高德高分景点补 ${filled} 个`:''}，正在查路线`;
+}
+async function startSession(){
+  const prev=state.session;
+  state.session={id:crypto.randomUUID(),savedAt:new Date().toISOString(),origin:state.origin,prefs:currentPrefs(),rounds:[],liked:[],rejected:[]};
+  await runRound({});
+  // A first round that failed outright leaves the previous results on screen and reachable.
+  if(!state.session.rounds.length&&prev?.rounds.length){state.session=prev;$('#open-results').hidden=false;}
+}
+async function runRound({direction='',label=''}){
   const s=state.session;if(!s||state.busy)return;
-  setBusy(true);startProgress();
-  const last=s.rounds[s.rounds.length-1];
+  progress.step=0;setBusy(true);startProgress();announce('开始找地方：AI 先挑，再用高德逐个查单程时间。');
+  const last=lastRound(s),number=s.rounds.length+1;
+  $('#result-section').scrollTop=0;$('#results').scrollTop=0;
+  // On a phone the next round would otherwise wait out of sight: show the progress where the cards were.
+  if(last&&isCompact()){
+    progress.note=`正在按「${label||direction||'当前条件'}」挑下一批…`;
+    $('#results').replaceChildren(node('div',{class:'round-progress'},progressNode(false),node('p',{},progress.note)));
+    $('#result-meta').textContent=`第 ${number} 轮 · 准备中`;
+  }
   let round=null;
   try{
-    const plan=await api('/api/ask/plan',{origin:s.origin,prefs:s.prefs,round:{number:s.rounds.length+1,liked:s.liked,rejected:s.rejected,shown:allNames(s),direction,profile:last?.profile||''}});
+    const all=s.rounds.flatMap(r=>r.spots);
+    const plan=await api('/api/ask/plan',{origin:s.origin,prefs:s.prefs,round:{number,liked:refsOf(s,s.liked),rejected:refsOf(s,s.rejected),shown:all.map(x=>placeRef(s,x)),
+      lastRound:last?last.spots.map(x=>{const p=pick(s,x);return {name:x.spot.name,straightKm:x.straightKm,minutes:minutesOf(p.seconds),fits:p.fits};}):[],direction,profile:last?.profile||''}});
     s.input=plan.input;
-    round={number:s.rounds.length+1,direction,understood:plan.understood,profile:plan.round.profile,queriedAt:new Date().toISOString(),spots:plan.spots.map(x=>({...x,status:'pending',leg:null})),summary:null,directions:[],weather:[]};
-    s.rounds.push(round);$('#results').scrollTop=0;progress.step=1;progress.headline=`已挑出 ${round.spots.length} 个地方，正在查路线`;
-    renderSession(true);if(innerWidth<=760)mapMode(true);fitMap();renderProgress();
-    // Two places at a time: each /api/leg is its own Worker request, so this halves the wait without
-    // exceeding per-request limits. A provider rate limit on one place is retried once after a pause.
-    let next=0;
-    const worker=async()=>{while(next<round.spots.length){const i=next++,item=round.spots[i];item.status='active';renderCard(i);liveMap();
+    round={number,direction,label,profile:plan.profile??plan.round?.profile??'',checked:plan.checked||null,queriedAt:new Date().toISOString(),spots:plan.spots.map(x=>({...x,status:'pending',leg:null})),summary:null,directions:[],weather:[]};
+    s.rounds.push(round);state.selected=null;progress.step=1;progress.headline=checkedText(round.checked,round.spots.length);busyButton();
+    // map-mode first: on compact screens the panel is display:none until then, and renderSession resets its scroll.
+    if(isCompact())mapMode(true);renderSession(true);fitMap();renderProgress();announce(progress.headline);
+    // Two places at a time: each /api/leg is its own Worker request, so this halves the wait without exceeding
+    // per-request limits. A rate limit stops both workers; the places not reached are marked, not left spinning.
+    let next=0,stop=null,done=0;
+    const worker=async()=>{while(!stop&&next<round.spots.length){const i=next++,item=round.spots[i];item.status='active';renderCard(i);liveMap();
       for(let attempt=0;;attempt++){
-        try{item.leg=(await api('/api/leg',{input:s.input,spot:item.spot,station:item.station})).leg;item.status='done';break;}
-        catch(e){if(e.code==='PROVIDER_LIMIT'&&attempt===0){await new Promise(r=>setTimeout(r,1500));continue;}if(FATAL.includes(e.code))throw e;item.status='fail';item.error=e.message;break;}
+        try{item.leg=(await api('/api/leg',{input:s.input,spot:item.spot,station:item.station??null,stationHint:item.stationHint||''})).leg;item.status='done';break;}
+        catch(e){
+          if(e.code==='PROVIDER_LIMIT'&&attempt<2){await sleep((attempt?3000:1500)+Math.random()*500);continue;}
+          if(FATAL.includes(e.code)){stop=stop||e;item.status='pending';break;}
+          item.status='fail';item.error=e.message;break;
+        }
       }
-      renderCard(i);liveMap(true);}};
+      if(item.status==='pending')break;
+      renderCard(i);liveMap(true);done++;
+      const p=pick(s,item);announce(`查好 ${done}/${round.spots.length}：${item.spot.name}${item.leg?(p.ferry?'，要坐船':p.seconds!=null?`，单程约 ${duration(p.seconds)}`:''):'，没查到'}`);
+    }};
     await Promise.all([worker(),worker()]);
-    rankRound(s,round);progress.step=2;renderSession();
+    if(stop&&wholeRound(stop))throw stop;
+    let skipped=0;
+    if(stop)for(const x of round.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error='查询太频繁，这个没来得及查';skipped++;}
+    sortRound(s,round);progress.step=2;renderSession();if(state.selected==null)fitMap();renderProgress();
     try{
-      const fin=await api('/api/ask/finish',{input:s.input,prefs:s.prefs,round:{liked:s.liked,rejected:s.rejected},places:round.spots.filter(x=>x.leg).map(x=>({name:x.spot.name,city:x.spot.city,adcode:x.spot.adcode,level:x.spot.level||'',rating:x.spot.rating??null,fastest:effMode(x,s.prefs.mode),oneWayText:effSeconds(x,s.prefs.mode)==null?null:duration(effSeconds(x,s.prefs.mode)),oneWayMinutes:effSeconds(x,s.prefs.mode)==null?null:Math.round(effSeconds(x,s.prefs.mode)/60),straightKm:x.straightKm,fits:effSeconds(x,s.prefs.mode)!=null&&effSeconds(x,s.prefs.mode)<=s.prefs.hours*3600}))});
-      Object.assign(round,{summary:fin.summary,directions:fin.directions,weather:fin.weather});
+      // Contract C9: only places with a usable time that the visitor did not turn down.
+      const places=round.spots.filter(x=>x.leg&&x.status!=='rejected').map(x=>({x,p:pick(s,x)})).filter(({p})=>!p.ferry&&p.seconds!=null).map(({x,p})=>({
+        name:x.spot.name,amapName:x.spot.amapName||x.spot.name,city:x.spot.city,adcode:x.spot.adcode,location:x.spot.location,straightKm:x.straightKm,
+        oneWayMinutes:minutesOf(p.seconds),oneWayText:duration(p.seconds),mode:p.mode,fits:p.fits,contrast:p.fits&&contrast(x.straightKm,netSeconds(x.leg[p.mode])),
+        style:x.style||'',level:x.spot.level||null,rating:x.spot.rating??null}));
+      const fin=await api('/api/ask/finish',{input:s.input,prefs:s.prefs,round:{liked:refsOf(s,s.liked),rejected:refsOf(s,s.rejected)},places});
+      Object.assign(round,{summary:fin.summary||'',directions:Array.isArray(fin.directions)?fin.directions:[],weather:Array.isArray(fin.weather)?fin.weather:[]});
     }catch{round.summary='';}
     progress.step=3;renderSession();storeSession(s);
     const secs=Math.round((Date.now()-progress.start)/1000);
-    endProgress(`查完了，用时 ${secs} 秒。点卡片上的“喜欢这类”或“换掉”，再在结果底部选方向，帮你越推越准。`,'done');
-  }catch(e){if(round&&!round.spots.some(x=>x.leg))s.rounds.pop();endProgress(e.message,'error');feedback(e.message,true);if(s.rounds.length)renderSession();}
+    if(skipped)endProgress(`有 ${skipped} 个地方没来得及查（服务太忙），过一分钟再点“再推一批”`,'warning');
+    else endProgress(`查完了，用时 ${secs} 秒`,'done');
+  }catch(e){
+    if(round&&!round.spots.some(x=>x.leg))s.rounds.pop();
+    else if(round){for(const x of round.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error='这次没查完，可以再推一批重试';}if(round.summary===null)round.summary='';storeSession(s);}
+    endProgress(e.message,'error');feedback(e.message,true);if(s.rounds.length)renderSession();else hideResults();
+  }
   finally{clearInterval(progress.timer);setBusy(false);updateAskOrigin();}
 }
 
 // ---------- results ----------
-const TRANSIT_TEXT=t=>!t?'公共交通':t.via==='station'?'高铁+打车':t.rail?'高铁/火车':'公共交通';
-const MODE_TEXT=(l,m)=>!l||!m?'':m==='drive'?'自驾':TRANSIT_TEXT(l.transit);
+const trainsOf=t=>Array.isArray(t?.trains)&&t.trains.length?t.trains:null;
+// G, C and D trains are high-speed; anything else (K, T, Z…) is an ordinary train.
+const railWord=t=>{const n=trainsOf(t)??t?.routes?.[0]?.legs?.filter(l=>l.mode==='铁路').map(l=>l.name);return n?.length?(n.every(v=>/^[GCD]/i.test(v))?'高铁':'火车'):'高铁/火车';};
+const TRANSIT_TEXT=t=>!t?'公共交通':t.via==='station'?(railWord(t)==='火车'?'火车+打车':'高铁+打车'):t.rail?railWord(t):'公共交通';
+function transitName(t,prefMode){if(t.slow)return '慢车/公交换乘';if(prefMode==='rail'&&t.rail===false)return '没查到高铁方案 · 公共交通';return TRANSIT_TEXT(t);}
+const modeName=(l,p,prefMode)=>p.mode==='drive'?'自驾':transitName(l.transit,prefMode);
+function markActive(){
+  document.querySelectorAll('#results .spot-card').forEach(el=>{const on=el.id==='spot-'+state.selected;el.classList.toggle('active',on);el.querySelector('.spot-pick')?.setAttribute('aria-pressed',String(on));});
+  const all=$('#see-all');if(all)all.hidden=state.selected==null;
+}
 function liveMap(animate=false){
-  const s=state.session,r=s?.rounds[s.rounds.length-1];if(!r)return;
-  const mode=s.prefs.mode,max=s.prefs.hours*3600;
-  state.selected=null;state.map.legs=[];state.map.ends=null;
-  state.map.points=[{...s.origin,origin:true},...r.spots.filter(x=>x.status!=='rejected').map((x,i)=>{const sec=effSeconds(x,mode),idx=r.spots.indexOf(x);return {name:x.spot.name,location:x.spot.location,comparisonIndex:idx,tier:x.leg?tierOf(sec):0,pending:!x.leg,dim:x.leg&&!(sec!=null&&sec<=max),mapLabel:x.leg?`${x.spot.name} ${fmtShort(sec)}`:x.status==='fail'?`${x.spot.name} · 没查到`:`${x.spot.name} · 查询中…`};})];
-  state.map.spokes=r.spots.filter(x=>x.leg&&x.leg.fastSeconds!=null&&x.status!=='rejected').map(x=>({from:s.origin.location,to:x.spot.location,tier:tierOf(effSeconds(x,mode)),reference:effMode(x,mode)==='transit'&&x.leg.transit?.reference,drive:effMode(x,mode)==='drive',index:r.spots.indexOf(x),animate:animate&&!x.drawn}));
+  const s=state.session,r=lastRound(s);if(!r)return;
+  state.selected=null;state.map.legs=[];state.map.ends=null;markActive();
+  // A place that needs a ferry has no trustworthy time, so it gets no time label on the map.
+  const shown=r.spots.map((x,i)=>({x,i,p:pick(s,x)})).filter(({x,p})=>x.status!=='rejected'&&!p.ferry);
+  state.map.points=[originPoint(s.origin),...shown.map(({x,i,p})=>{const time=x.leg?(p.seconds==null?'没查到':duration(p.seconds)):x.status==='fail'?'没查到':'查询中…';
+    return {name:x.spot.name,label:x.spot.name,time,mapLabel:`${x.spot.name} ${time}`,location:x.spot.location,comparisonIndex:i,tier:x.leg?tierOf(p.seconds):0,pending:!x.leg,dim:!!x.leg&&!p.fits};})];
+  state.map.spokes=shown.filter(({x,p})=>x.leg&&p.seconds!=null).map(({x,i,p})=>({from:s.origin.location,to:x.spot.location,tier:tierOf(p.seconds),reference:p.mode==='transit'&&!!x.leg.transit?.reference,drive:p.mode==='drive',index:i,animate:animate&&!x.drawn}));
   r.spots.forEach(x=>{if(x.leg)x.drawn=true;});
   drawMap();
 }
+function metaText(s,r){
+  const days=daysOf(s);
+  if(s.direct)return ['直接查',days&&`${days}出发`,`单程 ${s.prefs.hours} 小时内`].filter(Boolean).join(' · ');
+  return [s.prefs.styles.map(x=>STYLE_LABEL[x]).join('、'),days,`单程 ${s.prefs.hours} 小时内`,`第 ${r.number} 轮`].filter(Boolean).join(' · ');
+}
+const unsettled=r=>r.spots.some(x=>x.status==='pending'||x.status==='active');
 function renderSession(fit=false){
-  const s=state.session,r=s.rounds[s.rounds.length-1];if(!r)return;
+  const s=state.session,r=lastRound(s);if(!r)return;
+  // Rebuilding the list must not fold up a "怎么去" the visitor is reading (cards are keyed by place name).
+  const openKeys=new Set([...document.querySelectorAll('#results details.how[open]')].map(d=>d.closest('.spot-card')?.dataset.key)),overOpen=!!$('#results details.over-group[open]');
   $('#result-section').hidden=false;$('#open-results').hidden=true;$('#explore').classList.add('explore-has-results');
-  $('#results-title').textContent=`从${s.origin.name}出发`;
-  $('#result-meta').textContent=`${s.prefs.styles.map(x=>STYLE_LABEL[x]).join('、')} · ${DAYS_LABEL[s.prefs.days]} · 单程 ${s.prefs.hours} 小时内 · 第 ${r.number} 轮`;
+  if(fit){$('#result-section').scrollTop=0;$('#results').scrollTop=0;}
+  // Place names wrap as a whole when they can ("从广州市中心 / 出发", not "从广州市中 / 心出发").
+  const keep=t=>node('span',{class:'keep'},t);
+  $('#results-title').replaceChildren(...(s.direct?['从',keep(s.origin.name),'到',keep(r.spots[0]?.spot.name||'目的地')]:['从',keep(s.origin.name),'出发']));
+  $('#result-meta').textContent=metaText(s,r);
   const head=[];
-  if(r.profile)head.push(node('p',{class:'profile-bar'},icon('sparkles'),r.profile));
-  head.push(node('p',{class:'summary-line'},r.summary===null?'正在逐个核对单程时间…':r.summary||`共 ${r.spots.length} 个地方，按单程时间排好了。`));
+  if(!s.direct){
+    if(r.profile)head.push(node('p',{class:'profile-bar'},icon('sparkles'),r.profile));
+    head.push(node('p',{class:'summary-line'},r.summary===null?(unsettled(r)?'正在逐个核对单程时间…':'时间都查好了，正在写总结、查天气…'):r.summary||`共 ${r.spots.length} 个地方，按单程时间排好了。`));
+    const relaxers=noFitActions(s,r);if(relaxers)head.push(relaxers);
+    if(r.checked?.dropped?.length)head.push(node('details',{class:'check-log'},node('summary',{},`高德核对记录（去掉 ${r.checked.dropped.length} 个）`),node('ul',{},r.checked.dropped.map(d=>node('li',{},`${d.name}：${d.reason}`)))));
+  }
   $('#results').replaceChildren(...head,...groupedCards(s,r));
-  renderNextRound();liveMap(true);if(fit)fitMap();
+  let restored=0;
+  if(overOpen){const g=$('#results details.over-group');if(g)g.open=true;}
+  for(const card of document.querySelectorAll('#results .spot-card'))if(openKeys.has(card.dataset.key)){const d=card.querySelector('details.how');if(d){d.dataset.restored='1';d.open=true;d.closest('details.over-group')?.setAttribute('open','');fillReturn(Number(card.id.slice(5)),d);restored++;}}
+  renderNextRound();
+  if(restored&&state.selected!=null){showSelected(state.selected);markActive();drawMap();}else liveMap(true);
+  if(fit)fitMap();
+}
+// When nothing fits, offer a looser condition that brings at least one place back within the limit; grouping is redone
+// here, no new request. A button that would change nothing is not offered: "都看看" alone never does, because a preferred
+// mode already gives way to any way that fits (pickMode), so it shows only if that rule ever changes.
+function noFitActions(s,r){
+  const live=r.spots.filter(x=>x.status!=='rejected'&&x.leg);
+  if(unsettled(r)||!live.length||live.some(x=>pick(s,x).fits))return null;
+  const helps=(mode,hours)=>live.some(x=>pickMode(x.leg,mode,hours).fits);
+  const hours=[3,4,5].find(h=>h>s.prefs.hours&&helps(s.prefs.mode,h));
+  const buttons=[s.prefs.mode!=='any'&&helps('any',s.prefs.hours)?node('button',{type:'button',onclick:()=>relax(s,{mode:'any'},'改成“都看看”')},'改成都看看'):null,
+    hours?node('button',{type:'button',onclick:()=>relax(s,{hours},`单程放宽到 ${hours} 小时`)},`单程放宽到 ${hours} 小时`):null].filter(Boolean);
+  return buttons.length?node('div',{class:'no-fit-actions'},...buttons):null;
+}
+function applyPrefs(s,change){
+  Object.assign(s.prefs,change);if(s.input&&change.hours)s.input.maxHours=s.prefs.hours;
+  if(change.styles)stylesTouched=true;
+  showPrefs(s.prefs);
+}
+function relax(s,change,what){
+  applyPrefs(s,change);
+  const r=lastRound(s);sortRound(s,r);
+  const n=r.spots.filter(x=>x.status!=='rejected'&&pick(s,x).fits).length;
+  r.summary=n?`${what}后，有 ${n} 个地方单程在 ${s.prefs.hours} 小时内。`:`${what}后，单程还是都超过 ${s.prefs.hours} 小时。`;
+  renderSession(true);if(!state.busy)storeSession(s);
 }
 // Group by one-way time ring once every place is checked (the map uses the same colours).
 const RINGS=[[3600,'1 小时内','说走就走'],[7200,'1–2 小时','轻松出发'],[10800,'2–3 小时','刚刚好'],[14400,'3–4 小时','值得专程'],[18000,'4–5 小时','远一点也值']];
+const ringTitle=(k,title,sub)=>node('h3',{class:`ring-title ring-${typeof k==='number'?Math.min(k+1,4):k}`},node('i',{}),title,sub?node('small',{},sub):null);
 function groupedCards(s,r){
   const cards=r.spots.map((x,i)=>({x,i}));
-  if(r.spots.some(x=>x.status==='pending'||x.status==='active'))return cards.map(({x,i})=>cardNode(x,i));
-  const max=s.prefs.hours*3600,out=[],groups=new Map();
-  for(const c of cards){const sec=effSeconds(c.x,s.prefs.mode);const ring=c.x.status!=='done'||sec==null?'none':sec>max?'over':RINGS.findIndex(([lim])=>sec<=lim);const key=ring===-1?'over':ring;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(c);}
-  const order=[...RINGS.keys(),'over','none'];
-  for(const k of order){const list=groups.get(k);if(!list)continue;
-    const [title,sub]=k==='over'?[`超过 ${s.prefs.hours} 小时`,'反差强，留作参考']:k==='none'?['没查到路线','']:[RINGS[k][1],RINGS[k][2]];
-    out.push(node('h4',{class:`ring-title ring-${typeof k==='number'?Math.min(k+1,4):k}`},node('i',{}),title,sub?node('small',{},sub):null));
-    out.push(...list.map(({x,i})=>cardNode(x,i)));}
+  // A direct lookup is one place the visitor asked for: never fold it away.
+  if(unsettled(r)||s.direct)return cards.map(({x,i})=>cardNode(x,i));
+  const h=s.prefs.hours,groups=new Map();
+  for(const c of cards){
+    // A card the visitor turned down stays in the ring it was in, so undoing it puts nothing out of place.
+    const st=c.x.status==='rejected'?(c.x.prevStatus||'done'):c.x.status,p=pick(s,c.x);
+    let key=st!=='done'?'none':p.ferry?'ferry':p.seconds==null?'none':!p.fits?'over':RINGS.findIndex(([lim])=>fitsWithin(p.seconds,lim/3600));
+    if(key===-1)key='over';
+    if(!groups.has(key))groups.set(key,[]);groups.get(key).push(c);
+  }
+  const out=[],fitting=[...RINGS.keys()].reduce((n,k)=>n+(groups.get(k)?.length||0),0);
+  for(const k of [...RINGS.keys(),'over','ferry','none']){const list=groups.get(k);if(!list)continue;
+    const cardsOut=list.map(({x,i})=>cardNode(x,i));
+    if(k==='over'){out.push(node('details',{class:'over-group'},node('summary',{},fitting?`另有 ${list.length} 个超出你设的 ${h} 小时（点开看）`:`这 ${list.length} 个都超出你设的 ${h} 小时（点开看）`),ringTitle('over',`超过 ${h} 小时`,`超出你设的 ${h} 小时，仅供参考`),...cardsOut));continue;}
+    const [title,sub]=k==='ferry'?['要坐船，时间算不准','']:k==='none'?['没查到路线','']:[RINGS[k][1],RINGS[k][2]];
+    out.push(ringTitle(k,title,sub),...cardsOut);}
   return out;
 }
-function renderCard(i){const s=state.session,r=s.rounds[s.rounds.length-1],old=$('#spot-'+i);if(old)old.replaceWith(cardNode(r.spots[i],i));}
-function weatherOf(r,name){const w=r.weather?.find(x=>x.name===name);return w?.days?.length?w.days.map(d=>`${d.date.slice(5).replace('-','/')} ${d.day}${d.day!==d.night?'转'+d.night:''} ${d.low}~${d.high}°`).join('  '):'';}
+function renderCard(i){const s=state.session,r=lastRound(s),old=$('#spot-'+i);if(old&&r.spots[i])old.replaceWith(cardNode(r.spots[i],i));}
+const md=d=>{const m=String(d||'').match(/^\d{4}-(\d{2})-(\d{2})/);return m?`${+m[1]}/${+m[2]}`:String(d||'');};
+const dayText=d=>`${md(d.date)} ${d.day}${d.night&&d.day!==d.night?'转'+d.night:''} ${d.low}~${d.high}°`;
+// AMap forecasts cover 4 days. Further out the nearest forecast is shown and labelled as such.
+function weatherOf(r,name){
+  const w=r.weather?.find(x=>x.name===name);if(!w)return null;
+  const days=Array.isArray(w.days)?w.days:[];
+  if(!days.length)return {text:'天气暂时查不到，出发前再看一次',wet:false};
+  if(w.outside)return {text:`${md(w.departure)} 出发，预报还没发布（高德只提供 4 天内预报）；最近：${days.map(dayText).join('  ')}`,wet:false};
+  return {text:days.map(dayText).join('  ')+(w.partial?'；之后几天还没有预报':''),wet:days.some(d=>/雨|雪/.test(`${d.day}${d.night}`))};
+}
+// One extra line on the card only when the choice of mode needs explaining.
+function modesNode(l,p,s){
+  const t=l.transit?.seconds!=null?l.transit:null,d=l.drive?.seconds!=null?l.drive:null,h=s.prefs.hours;
+  if(!p.mode||!d)return null;
+  if(p.prefOver){
+    const pref=p.pref==='drive'?d:t,prefWord=p.pref==='drive'?'自驾':railWord(t),useWord=p.mode==='drive'?'自驾':TRANSIT_TEXT(t);
+    return node('div',{class:'modes'},node('span',{},icon(p.pref==='drive'?'route':'train-front'),`${prefWord}约 ${duration(pref.seconds)}，超出你设的 ${h} 小时`),node('span',{class:'chosen faster'},icon(p.mode==='drive'?'route':'train-front'),`${useWord}可到`));
+  }
+  if(s.prefs.mode==='rail'&&p.mode==='drive'&&t&&!t.rail)
+    return node('div',{class:'modes'},node('span',{},icon('train-front'),`没查到高铁方案${t.slow?'':` · 公共交通约 ${duration(t.seconds)}`}`),node('span',{class:'chosen'+(d.seconds<t.seconds?' faster':'')},icon('route'),`自驾 约 ${duration(d.seconds)}`));
+  if(!t||t.slow)return null;
+  const chosen=p.mode==='drive'?d:t,other=p.mode==='drive'?t:d;
+  if(other.seconds+300>chosen.seconds)return null;
+  const cls=(chosen,faster)=>[chosen?'chosen':'',faster?'faster':''].filter(Boolean).join(' ')||null;
+  return node('div',{class:'modes'},node('span',{class:cls(p.mode==='transit',t.seconds<d.seconds)},icon('train-front'),`${TRANSIT_TEXT(t)} 约 ${duration(t.seconds)}`),node('span',{class:cls(p.mode==='drive',d.seconds<t.seconds)},icon('route'),`自驾 约 ${duration(d.seconds)}`));
+}
 function cardNode(x,i){
-  const s=state.session,r=s.rounds[s.rounds.length-1],sp=x.spot,l=x.leg,mode=s.prefs.mode,sec=effSeconds(x,mode),max=s.prefs.hours*3600,fits=sec!=null&&sec<=max;
-  if(x.status==='rejected')return node('article',{class:'spot-card rejected',id:'spot-'+i},node('span',{},`已换掉 ${sp.name}，下一轮不会再推荐`),node('button',{type:'button',onclick:()=>react(i,'undo')},'撤销'));
-  const liked=s.liked.includes(sp.name);
+  const s=state.session,r=lastRound(s),sp=x.spot,l=x.leg,h=s.prefs.hours,p=pick(s,x),sec=p.seconds,fits=p.fits,done=x.status==='done';
+  if(x.status==='rejected')return node('article',{class:'spot-card rejected',id:'spot-'+i,'data-key':sp.name},node('span',{},`不再推荐 ${sp.name}`),node('button',{type:'button',onclick:()=>react(i,'undo')},'撤销'));
+  const liked=s.liked.includes(sp.name),km=node('span',{class:'km'},`直线 ${x.straightKm} 公里`);
   const thumb=sp.photos?.[0]?node('img',{src:sp.photos[0],alt:'',loading:'lazy',referrerpolicy:'no-referrer',onerror:e=>e.target.replaceWith(node('span',{class:'thumb-fallback'},sp.name.slice(0,1)))}):node('span',{class:'thumb-fallback'},sp.name.slice(0,1));
-  const card=node('article',{class:`spot-card t${tierOf(sec)}${l&&!fits?' dim':''}${x.status!=='done'?' loading':''}${state.selected===i?' active':''}`,id:'spot-'+i,onclick:e=>{if(!e.target.closest('a,button,summary,details'))selectSpot(i);}},
+  let headline;
+  if(done&&p.ferry)headline=node('div',{class:'headline ferry'},km,node('span',{class:'ferry-note'},'最后一段要坐船，高德没有船班时间，没算进时间圈'));
+  else if(done&&sec!=null)headline=node('div',{class:'headline'},km,node('strong',{},'约 '+duration(sec)),node('span',{class:'mode'},icon(p.mode==='drive'?'route':'train-front'),modeName(l,p,s.prefs.mode)),
+    fits&&contrast(x.straightKm,netSeconds(l[p.mode]))?node('span',{class:'contrast-tag'},'看着远，其实近'):null,
+    !fits&&(unsettled(r)||s.direct)?node('span',{class:'over'},`超过 ${h} 小时`):null);
+  else headline=node('p',{class:'headline pending'},km,node('span',{},x.status==='fail'?(x.error||'高德没有查到可用的路线'):x.status==='active'?'正在用高德查时间…':done?'高德没有查到可用的路线':'排队中…'));
+  const w=weatherOf(r,sp.name);
+  return node('article',{class:`spot-card t${tierOf(sec)}${l&&!fits?' dim':''}${!done?' loading':''}${state.selected===i?' active':''}`,id:'spot-'+i,'data-key':sp.name,onclick:e=>{if(!e.target.closest('a,button,summary,details'))selectSpot(i);}},
     node('div',{class:'thumb'},thumb),
     node('div',{class:'spot-body'},
-      node('div',{class:'spot-top'},node('h3',{},sp.name),sp.level?node('span',{class:'badge'},{'国家级':'国家级景点','省级':'省级景点'}[sp.level]||sp.level):null,sp.rating?node('span',{class:'rating'},'★ '+sp.rating):null),
-      node('p',{class:'spot-sub'},`${(sp.city||'').replace(/市$/,'')} · 直线 ${x.straightKm} 公里`),
-      x.status==='done'&&sec!=null?node('div',{class:'headline'},node('strong',{},'约 '+duration(sec)),node('span',{class:'mode'},icon(effMode(x,mode)==='drive'?'route':'train-front'),MODE_TEXT(l,effMode(x,mode))),fits&&x.straightKm>=80&&x.straightKm/(Math.max(600,sec-1800)/3600)>=55?node('span',{class:'contrast-tag'},'看着远，其实近'):null,fits?null:node('span',{class:'over'},`超过 ${s.prefs.hours} 小时`)):
-      node('p',{class:'headline pending'},x.status==='fail'?(x.error||'高德没有查到可用的路线'):x.status==='active'?'正在用高德查时间…':'排队中…'),
-      l?node('p',{class:'compare'},compareText(l)):null,
-      l&&!fits&&x.straightKm>=500?node('p',{class:'flight-hint'},'这么远，坐飞机可能更快（航班暂未接入）',node('a',{href:'https://flights.ctrip.com/',target:'_blank',rel:'noreferrer'},'查机票',icon('arrow-up-right'))):null,
+      node('div',{class:'spot-top'},node('h4',{},node('button',{type:'button',class:'spot-pick','aria-pressed':String(state.selected===i),onclick:()=>selectSpot(i)},sp.name)),sp.level?node('span',{class:'badge'},sp.level):null,sp.rating?node('span',{class:'rating'},`★ ${sp.rating} · 高德`):null),
+      sp.city?node('p',{class:'spot-sub'},String(sp.city).replace(/市$/,'')):null,
+      headline,
+      done&&l?modesNode(l,p,s):null,
+      l&&!fits&&x.straightKm>=400&&(x.straightKm>=500||sec>=8*3600)?node('p',{class:'flight-hint'},'这么远，坐飞机可能更快（暂不含航班）',node('a',{href:'https://flights.ctrip.com/',target:'_blank',rel:'noreferrer'},'查机票',icon('arrow-up-right'))):null,
       x.highlight?node('p',{class:'highlight'},x.highlight):null,
-      weatherOf(r,sp.name)?node('p',{class:'weather'},icon('calendar-days'),weatherOf(r,sp.name)):null,
-      x.status==='done'?node('div',{class:'spot-actions'},
-        node('button',{type:'button',class:liked?'on':'',onclick:()=>react(i,'like'),'aria-pressed':String(liked)},liked?'已喜欢':'👍 喜欢这类'),
-        node('button',{type:'button',onclick:()=>react(i,'reject')},'换掉'),
-        node('details',{class:'how',ontoggle:e=>{if(e.target.open)loadReturn(i,e.target);}},node('summary',{},'怎么去',icon('chevron-down')),detailNode(x))):null));
-  return card;
+      w?node('p',{class:'weather'+(w.wet?' wet':'')},icon('calendar-days'),w.text):null,
+      done?node('div',{class:'spot-actions'},
+        s.direct?null:node('button',{type:'button',class:liked?'on':null,'data-act':'like','aria-pressed':String(liked),onclick:()=>react(i,'like')},liked?'已喜欢这类':'喜欢这类'),
+        s.direct?null:node('button',{type:'button','data-act':'reject',onclick:()=>react(i,'reject')},'不想去'),
+        node('details',{class:'how',ontoggle:e=>{const d=e.target;if(d.dataset.restored){delete d.dataset.restored;return;}if(d.open)loadReturn(i,d);}},node('summary',{},'怎么去',icon('chevron-down')),detailNode(x))):null));
 }
-// Both totals include the same 30-minute allowance, so the two numbers compare directly.
-function compareText(l){
-  const t=l.transit?`${TRANSIT_TEXT(l.transit)} 约${duration(l.transit.seconds)}${l.transit.fare!=null?`（${l.transit.via==='station'?'火车票':'车费'}约 ${money(l.transit.fare)}${l.transit.via==='station'?'，不含打车':''}）`:''}`:'公共交通没查到';
-  const d=l.drive?`自驾 约${duration(l.drive.seconds)}${l.drive.tolls?`（过路费 ${money(l.drive.tolls)}）`:''}`:'自驾没查到';
-  return `${t}  |  ${d}`;
+// Seat prices: the cheapest second-class seat, else hard seat, hard or soft sleeper, else the cheapest of any kind.
+function seatText(seats){
+  const best=new Map();
+  for(const v of seats||[]){const name=String(v?.name||'').replace(/^火车/,'').replace(/[上中下]铺$/,'');if(!name||name==='不分仓位级别'||v.price==null)continue;if(!best.has(name)||v.price<best.get(name))best.set(name,v.price);}
+  for(const k of ['二等座','硬座','硬卧','软卧'])if(best.has(k))return `${k} ${money(best.get(k))} 起`;
+  if(!best.size)return '';
+  const [name,price]=[...best].sort((a,b)=>a[1]-b[1])[0];return `最低 ${money(price)}（${name}）`;
 }
-function legView(leg){return node('div',{class:'leg'},node('strong',{},leg.name.startsWith(leg.mode)||/接驳/.test(leg.name)?leg.name:`${leg.mode} · ${leg.name}`),leg.from||leg.to?node('p',{},`${leg.from||'起点'} → ${leg.to||'终点'}`):null,node('p',{},leg.duration!=null?duration(leg.duration):'耗时未提供'),leg.seats?.length?node('p',{},'参考票价：'+leg.seats.filter(s=>s.price!=null).slice(0,2).map(s=>`${s.name} ${money(s.price)}`).join(' / ')):null);}
+const LONG_BUS=/长途|城际|客运/;
+function legLabel(leg){
+  if(leg.mode==='公交'&&(leg.type!=null?LONG_BUS.test(leg.type):/客运站|汽车站|客运枢纽/.test(`${leg.from||''}${leg.to||''}`)&&leg.duration>5400))return '长途汽车';
+  if(leg.mode==='铁路')return /^[GCD]\d/i.test(leg.name||'')?'高铁':'火车';
+  return leg.mode;
+}
+function legView(leg,endName){
+  const label=legLabel(leg),name=leg.name||'',seat=leg.mode==='铁路'?seatText(leg.seats):'';
+  const title=/^(地铁|轨道交通)/.test(name)||name.startsWith(leg.mode)||name.startsWith(label)||/接驳/.test(name)?name:`${label} · ${name}`;
+  return node('div',{class:'leg'},node('strong',{},title),leg.from||leg.to?node('p',{},`${leg.from||'出发'} → ${leg.to||endName||'目的地'}`):null,node('p',{},[leg.duration!=null?duration(leg.duration):'耗时未提供',seat].filter(Boolean).join(' · ')));
+}
+const stepRow=(title,text)=>node('div',{class:'leg'},node('strong',{},title),text?node('p',{},text):null);
+const NUM='①②③④⑤⑥⑦⑧';
+// Rounds each part so the parts add up to the rounded total the card shows.
+function splitMinutes(parts){let acc=0,shown=0;return parts.map(v=>{acc+=Math.max(0,v||0);const m=Math.round(acc/60)-shown;shown+=m;return m*60;});}
+const asStation=n=>n?(/站$/.test(n)?n:n+'站'):'车站';
+// "高铁+打车": city transfer, wait, the train, taxi from the arrival station; together they equal the card's time.
+function stationJourney(t,sp){
+  const arrive=t.station?.name||'车站',buffer=t.bufferSeconds??1800,railSeconds=t.railSeconds??0;
+  const taxi=Math.max(0,t.seconds-buffer-railSeconds-600),rows=[];
+  let taxiShown;
+  if(t.railLeg&&t.accessSeconds!=null){
+    const rl=t.railLeg,ride=rl.seconds??0,wait=Math.max(0,railSeconds-t.accessSeconds-ride),[a,w,ride2,tx]=splitMinutes([t.accessSeconds,wait,ride,taxi]),seat=seatText(rl.seats);
+    rows.push([`市内到${asStation(rl.from)}`,`约 ${duration(a)}（含步行）`],['候车',`约 ${duration(w)}`],[`${rl.name||'列车'} ${rl.from||''}→${rl.to||''}`,[duration(ride2),seat].filter(Boolean).join(' · ')]);
+    taxiShown=tx;
+  }else{const [rail,tx]=splitMinutes([railSeconds,taxi]);rows.push([`到${arrive}（含市内接驳和候车）`,`约 ${duration(rail)}`]);taxiShown=tx;}
+  rows.push([`${arrive}打车到景区`,`约 ${duration(taxiShown)}，另留 10 分钟换乘`]);
+  if(buffer>0)rows.push(['进站预留',duration(buffer)]);
+  const out=rows.map(([title,text],k)=>stepRow(`${NUM[k]} ${title}`,text));
+  if(t.directSeconds!=null&&t.directSeconds>t.seconds)out.push(node('p',{class:'subtext'},`直达公共交通约 ${duration(t.directSeconds)}，这样走快 ${Math.round((t.directSeconds-t.seconds)/60)} 分钟`));
+  return node('div',{class:'journey'},...out);
+}
+function outboundNode(x,p){
+  const sp=x.spot,l=x.leg,t=l.transit,d=l.drive;
+  if(p.ferry)return node('p',{class:'subtext'},'最后一段要坐船，高德没有船班时间，请先查好船票再安排。');
+  if(p.mode==='drive'&&d){
+    const buffer=d.bufferSeconds??1800,rows=[stepRow(`全程自驾 约 ${duration(d.seconds-buffer)}`,[d.km?`${Math.round(d.km)} 公里`:'',d.tolls?`过路费 ${money(d.tolls)}`:''].filter(Boolean).join(' · '))];
+    if(buffer>0)rows.push(stepRow('出发前后预留',duration(buffer)));
+    return node('div',{class:'journey'},...rows);
+  }
+  if(p.mode!=='transit'||!t)return null;
+  if(t.via==='station')return stationJourney(t,sp);
+  const legs=t.routes?.[0]?.legs||[];if(!legs.length)return null;
+  const buffer=t.bufferSeconds??1800,rows=legs.map((g,k,a)=>legView(g,k===a.length-1?sp.name:''));
+  if(buffer>0)rows.push(stepRow(t.rail?'进站预留':'出发前后预留',duration(buffer)));
+  return node('div',{class:'journey'},...rows);
+}
+// The full comparison of both ways (fares, tolls) lives here instead of on the card.
+function compareNode(l,p,prefMode){
+  const t=l.transit,d=l.drive;
+  const tLine=!t||t.seconds==null?'公共交通没查到':t.slow?`高德只查到约 ${duration(t.seconds)} 的慢车/公交换乘，高铁或直达大巴请以 12306／客运站为准`:`${transitName(t,prefMode)} 约 ${duration(t.seconds)}${t.fare!=null?` · 车票约 ${money(t.fare)}${t.via==='station'?'，不含打车':''}`:''}`;
+  const dLine=!d||d.seconds==null?'自驾没查到':`自驾 约 ${duration(d.seconds)}${d.tolls?` · 过路费 ${money(d.tolls)}`:''}`;
+  return node('div',{class:'how-compare'},node('p',{class:p.mode==='transit'?'chosen':null},icon('train-front'),tLine),node('p',{class:p.mode==='drive'?'chosen':null},icon('route'),dLine));
+}
+const amapLink=(from,fromName,to,toName,mode)=>`https://uri.amap.com/navigation?from=${from},${encodeURIComponent(fromName)}&to=${to},${encodeURIComponent(toName)}&mode=${mode}&coordinate=gaode&callnative=1&src=timemap`;
 function detailNode(x){
-  const s=state.session,sp=x.spot,l=x.leg,o=s.origin,m=effMode(x,s.prefs.mode),t=l.transit;
-  let outbound=null;
-  if(m==='drive'&&l.drive)outbound=node('p',{},`全程自驾 约${duration(l.drive.rawSeconds??l.drive.seconds-1800)}${l.drive.km?` · ${Math.round(l.drive.km)} 公里`:''}${l.drive.tolls?` · 过路费 ${money(l.drive.tolls)}`:''}`);
-  else if(t?.via==='station')outbound=node('div',{class:'journey'},node('div',{class:'leg'},node('strong',{},`① 坐高铁/火车到${t.station?.name||'车站'}`),node('p',{},`约 ${duration(t.railSeconds)}（参考车程）${t.fare!=null?` · 火车票约 ${money(t.fare)}`:''}`)),node('div',{class:'leg'},node('strong',{},`② ${t.station?.name||'车站'}打车到景区`),node('p',{},`约 ${duration(Math.max(0,t.transferSeconds-600))}，另留 10 分钟换乘`)));
-  else if(t?.routes?.[0])outbound=node('div',{class:'journey'},...t.routes[0].legs.map(legView));
+  const s=state.session,sp=x.spot,l=x.leg,o=s.origin,p=pick(s,x),t=l.transit,st=p.mode==='transit'&&t?.via==='station'&&t.station?.location?t.station:null;
+  const links=st?[node('a',{href:amapLink(o.location,o.name,st.location,st.name,'bus'),target:'_blank',rel:'noreferrer'},`在高德里打开：到${st.name}`,icon('arrow-up-right')),node('a',{href:amapLink(st.location,st.name,sp.location,sp.name,'car'),target:'_blank',rel:'noreferrer'},`在高德里打开：${st.name}打车到景区`,icon('arrow-up-right'))]
+    :[node('a',{href:amapLink(o.location,o.name,sp.location,sp.name,p.mode==='drive'?'car':'bus'),target:'_blank',rel:'noreferrer'},'在高德里打开',icon('arrow-up-right'))];
   return node('div',{class:'how-body'},
-    node('p',{class:'how-title'},'去程'),outbound||node('p',{class:'subtext'},'高德没有查到可用的路线。'),
+    compareNode(l,p,s.prefs.mode),
+    node('p',{class:'how-title'},'去程'),outboundNode(x,p)||node('p',{class:'subtext'},'高德没有查到可用的路线。'),
     node('div',{class:'return-slot'},node('p',{class:'subtext'},'正在准备返程…')),
-    node('div',{class:'route-actions'},node('a',{href:'https://www.12306.cn/',target:'_blank',rel:'noreferrer'},'12306 查车次',icon('arrow-up-right')),
-      node('a',{href:`https://uri.amap.com/navigation?from=${o.location},${encodeURIComponent(o.name)}&to=${sp.location},${encodeURIComponent(sp.name)}&mode=${m==='drive'?'car':'bus'}&coordinate=gaode&callnative=0`,target:'_blank',rel:'noreferrer'},'在高德里打开',icon('arrow-up-right'))),
-    node('p',{class:'fineprint'},'含出发前后 30 分钟预留 · 铁路车次以 12306 为准 · 自驾不含油费'));
+    node('div',{class:'route-actions'},node('a',{href:'https://www.12306.cn/',target:'_blank',rel:'noreferrer'},'12306 查车次',icon('arrow-up-right')),...links),
+    node('p',{class:'fineprint'},'铁路时间已含 30 分钟进站预留 · 车次以 12306 为准 · 自驾不含油费'));
 }
-async function loadReturn(i,details){
-  const s=state.session,r=s.rounds[s.rounds.length-1],x=r.spots[i],slot=details.querySelector('.return-slot');
-  selectSpot(i);
-  if(x.back){slot.replaceChildren(returnNode(x.back));return;}
+const returnJobs=new WeakMap();
+// Opening "怎么去" selects the place on the map without scrolling the card to its top: the details open under the finger.
+function loadReturn(i,details){selectSpot(i,{toggle:false,scroll:false});fillReturn(i,details);revealDetails(details);}
+// Opened near the bottom edge, the details would unfold out of sight: scroll just enough to show their first lines,
+// never so far that the "怎么去" toggle itself goes under the sticky heading (the map label still names the place).
+function revealDetails(d){
+  const sc=[d.closest('#results'),d.closest('.result-panel')].find(e=>e&&e.scrollHeight>e.clientHeight&&/auto|scroll/.test(getComputedStyle(e).overflowY));
+  const body=d.querySelector('.how-body')?.getBoundingClientRect(),toggle=d.querySelector('summary')?.getBoundingClientRect();if(!sc||!body||!toggle)return;
+  const box=sc.getBoundingClientRect(),head=sc.querySelector(':scope>.results-heading')?.getBoundingClientRect();
+  const by=Math.min(Math.min(body.top+200,body.bottom)-box.bottom,toggle.top-(head?head.bottom:box.top)-8);
+  if(by>0)sc.scrollBy({top:by,behavior:reduced()?'auto':'smooth'});
+}
+async function fillReturn(i,details){
+  const s=state.session,r=lastRound(s),x=r.spots[i],slot=details.querySelector('.return-slot');if(!x?.leg||!slot)return;
+  if(x.back){slot.replaceChildren(returnNode(x.back,x));return;}
   slot.replaceChildren(node('p',{class:'origin-searching'},icon('loader-circle'),'正在查返程…'));
-  try{const st=x.leg.transit?.station?{...x.leg.transit.station,citycode:x.spot.citycode,adcode:x.spot.adcode}:x.station;x.back=(await api('/api/leg/return',{input:s.input,spot:x.spot,station:st,strategy:x.leg.transit?.strategy||'8',via:x.leg.transit?.via||'direct'})).back;slot.replaceChildren(returnNode(x.back));storeSession(s);}
-  catch(e){slot.replaceChildren(node('p',{class:'warning'},'返程没查到：'+e.message));}
+  try{
+    if(!returnJobs.has(x)){const st=x.leg.transit?.station?{...x.leg.transit.station,citycode:x.spot.citycode,adcode:x.spot.adcode}:x.station;
+      returnJobs.set(x,api('/api/leg/return',{input:s.input,spot:x.spot,station:st,strategy:x.leg.transit?.strategy||'8',via:x.leg.transit?.via||'direct'}).finally(()=>returnJobs.delete(x)));}
+    x.back=(await returnJobs.get(x)).back;slot.replaceChildren(returnNode(x.back,x));if(!state.busy)storeSession(s);
+  }catch(e){slot.replaceChildren(node('p',{class:'warning'},'返程没查到：'+e.message));}
 }
-function returnNode(b){return node('div',{},node('p',{class:'how-title'},'返程'),node('p',{},[b.transit?`${b.transit.rail?'高铁/火车':'公共交通'} 约 ${duration(b.transit.seconds)}`:'公共交通没查到',b.drive?`自驾约 ${duration(b.drive.seconds)}`:''].filter(Boolean).join('  |  ')),b.transit?.routes?.[0]?node('div',{class:'journey'},...b.transit.routes[0].legs.map(legView)):null);}
+function returnNode(b,x){
+  const s=state.session,t=b.transit,d=b.drive,st=x.leg.transit?.via==='station'?x.leg.transit.station:null;
+  const tText=t?`${t.rail?railWord(t):'公共交通'} 约 ${duration(t.seconds)}`:'公共交通没查到',dText=d?`自驾 约 ${duration(d.seconds)}${d.tolls?` · 过路费 ${money(d.tolls)}`:''}`:'自驾没查到';
+  const rows=[];
+  if(st&&t){const transfer=t.transferSeconds??x.leg.transit.transferSeconds;rows.push(stepRow(`① 从景区打车到${st.name}`,transfer!=null?`约 ${duration(Math.max(0,transfer-600))}，另留 10 分钟换乘`:''));}
+  const legs=t?.routes?.[0]?.legs||[];rows.push(...legs.map((g,k,a)=>legView(g,k===a.length-1?s.origin.name:'')));
+  return node('div',{},node('p',{class:'how-title'},'返程'),node('p',{},(s.prefs.mode==='drive'?[dText,tText]:[tText,dText]).join('  |  ')),rows.length?node('div',{class:'journey'},...rows):null);
+}
 function react(i,kind){
-  const s=state.session,r=s.rounds[s.rounds.length-1],x=r.spots[i],n=x.spot.name,wasLiked=s.liked.includes(n);
+  const s=state.session,r=lastRound(s),x=r.spots[i],n=x.spot.name,wasLiked=s.liked.includes(n);
   s.liked=s.liked.filter(v=>v!==n);s.rejected=s.rejected.filter(v=>v!==n);
   if(kind==='like'&&!wasLiked)s.liked.push(n);
   if(kind==='reject'){s.rejected.push(n);x.prevStatus=x.status;x.status='rejected';}
   if(kind==='undo')x.status=x.prevStatus||'done';
-  renderCard(i);renderNextRound();liveMap();storeSession(s);
+  // Liking only changes that button, so an open "怎么去" and the map selection stay as they are.
+  if(kind==='like'){const liked=s.liked.includes(n),b=$(`#spot-${i} [data-act="like"]`);if(b){b.classList.toggle('on',liked);b.textContent=liked?'已喜欢这类':'喜欢这类';b.setAttribute('aria-pressed',String(liked));}}
+  else{renderCard(i);liveMap();}
+  renderNextRound();
+  // Mid-round changes are saved with the finished round, never as a half-checked session.
+  if(!state.busy)storeSession(s);
 }
 function renderNextRound(){
-  const s=state.session,r=s.rounds[s.rounds.length-1],box=$('#next-round');
+  const s=state.session,r=lastRound(s),box=$('#next-round');
   if(!r||r.summary===null||s.direct){box.hidden=true;return;}
   box.hidden=false;
-  const go=d=>runRound({direction:d}),fed=s.liked.length||s.rejected.length;
-  const counts=[s.liked.length?`喜欢 ${s.liked.length} 个`:'',s.rejected.length?`换掉 ${s.rejected.length} 个`:''].filter(Boolean).join('、');
+  const fed=s.liked.length||s.rejected.length;
+  const counts=[s.liked.length?`喜欢 ${s.liked.length} 个`:'',s.rejected.length?`不想去 ${s.rejected.length} 个`:''].filter(Boolean).join('、');
   box.replaceChildren(
-    node('p',{class:'next-title'},fed?`已记下：${counts}。再推一批更合你意的`:'想看别的？点卡片上的“喜欢这类”或“换掉”，或者选个方向'),
-    node('div',{class:'next-chips'},fed?node('button',{type:'button',class:'primary-chip',onclick:()=>go('')},'按我的喜好再推一批'):null,...r.directions.map(d=>node('button',{type:'button',onclick:()=>go(d.intent)},d.label))),
-    node('form',{class:'next-custom',onsubmit:e=>{e.preventDefault();const v=e.target.querySelector('input').value.trim();if(v)go(v);}},node('input',{placeholder:'或者说一句：比如“想人少一点”',maxlength:'60','aria-label':'补充下一轮的要求'}),node('button',{type:'submit'},'换一批')));
+    node('p',{class:'next-title'},fed?`已记下：${counts}，下一批会参考`:'选个方向，再推一批'),
+    node('div',{class:'next-chips'},node('button',{type:'button',class:'primary-chip',onclick:e=>go('',e.currentTarget)},fed?'按我的喜好再推一批':'再推一批'),...r.directions.map(d=>node('button',{type:'button',onclick:e=>go(d,e.currentTarget)},d.label))),
+    node('form',{class:'next-custom',onsubmit:e=>{e.preventDefault();go(e.target.querySelector('input').value.trim(),e.target.querySelector('button'));}},node('input',{placeholder:'或者说一句：比如“想人少一点”',maxlength:'60','aria-label':'补充下一轮的要求'}),node('button',{type:'submit'},'换一批')));
+  if(state.busy)box.querySelectorAll('button,input').forEach(b=>b.disabled=true);
 }
-function selectSpot(i){
-  const s=state.session,r=s?.rounds[s.rounds.length-1],x=r?.spots[i];if(!x||!x.leg)return;
-  state.selected=i;document.querySelectorAll('.spot-card').forEach(el=>el.classList.toggle('active',el.id==='spot-'+i));
-  const sec=effSeconds(x,s.prefs.mode);
-  state.map.points=[{...s.origin,origin:true},{name:x.spot.name,location:x.spot.location,comparisonIndex:i,tier:tierOf(sec),mapLabel:`${x.spot.name} ${fmtShort(sec)}`}];
-  state.map.spokes=[];state.map.legs=effMode(x,s.prefs.mode)==='transit'&&x.leg.transit?.via!=='station'?(x.leg.transit?.routes?.[0]?.legs||[]):[];state.map.ends={from:s.origin.location,to:x.spot.location,tier:tierOf(sec)};
-  fitMap();$('#spot-'+i)?.scrollIntoView({behavior:reduced()?'auto':'smooth',block:'nearest'});
+// Direction buttons that change a condition change it for real (and on the form), then ask again.
+function go(d,button){
+  const s=state.session;if(!s||state.busy)return;
+  let direction='',label='';
+  if(typeof d==='string'){direction=d;label=d||(s.liked.length||s.rejected.length?'你的喜好':'当前条件');}
+  else if(d){
+    const id=String(d.id||''),style=id.startsWith('style:')?id.slice(6):'';label=d.label||'';
+    if(id==='nearer')applyPrefs(s,{hours:Math.max(2,s.prefs.hours-1)});
+    else if(id==='drive'||id==='rail')applyPrefs(s,{mode:id});
+    else if(STYLE_LABEL[style])applyPrefs(s,{styles:[style]});
+    else direction=d.intent||d.label||'';
+  }
+  if(button){button.classList.add('loading');button.textContent='正在挑…';}
+  runRound({direction,label});
 }
-$('#map-fit').addEventListener('click',()=>{if(state.session?.rounds.length){liveMap();fitMap();document.querySelectorAll('.spot-card.active').forEach(el=>el.classList.remove('active'));}else fitMap();});
+function showSelected(i){
+  const s=state.session,r=lastRound(s),x=r.spots[i],l=x.leg,t=l.transit,p=pick(s,x),sec=p.seconds;
+  state.map.points=[originPoint(s.origin),{name:x.spot.name,label:x.spot.name,time:sec==null?'':duration(sec),mapLabel:`${x.spot.name} ${sec==null?'':duration(sec)}`.trim(),location:x.spot.location,comparisonIndex:i,tier:tierOf(sec)}];
+  // The route actually shown on the card: real driving geometry, rail to the station then a taxi, or the bus/metro legs.
+  state.map.legs=p.mode==='drive'?(l.drive?.path?.length?[{mode:'自驾',path:l.drive.path}]:[])
+    :p.mode==='transit'&&t?.via==='station'?[...(t.toStationLegs||[]),...(t.transferPath?.length?[{mode:'出租车',path:t.transferPath}]:[])]
+    :p.mode==='transit'?(t?.routes?.[0]?.legs||[]):[];
+  state.map.spokes=[];state.map.ends={from:s.origin.location,to:x.spot.location,tier:tierOf(sec)};
+}
+function selectSpot(i,{toggle=true,scroll=true}={}){
+  const s=state.session,r=lastRound(s),x=r?.spots[i];if(!x||!x.leg)return;
+  if(toggle&&state.selected===i){showAll();return;}
+  state.selected=i;markActive();showSelected(i);fitMap();
+  if(scroll)$('#spot-'+i)?.scrollIntoView({behavior:reduced()?'auto':'smooth',block:'nearest'});
+}
+function showAll(){if(state.session?.rounds.length)liveMap();else{state.selected=null;markActive();}fitMap();}
+$('#map-fit').addEventListener('click',showAll);
+$('#see-all')?.addEventListener('click',showAll);
 
 // ---------- direct: "already know where" ----------
 function travelDates(days){
@@ -286,19 +611,33 @@ searchBox($('#direct-input'),$('#direct-results'),async p=>{
   state.session={id:crypto.randomUUID(),savedAt:new Date().toISOString(),origin:state.origin,prefs:pr,rounds:[],liked:[],rejected:[],direct:true,input:{mode:'discover',originText:state.origin.name,destinationText:'',origin:state.origin,destination:null,...dates,maxHours:pr.hours,budget:100000,bufferMinutes:30,radiusKm:2500}};
   const R=6371,rad=Math.PI/180,[x1,y1]=state.origin.location.split(',').map(Number),[x2,y2]=spot.location.split(',').map(Number);
   const km=Math.round(2*R*Math.asin(Math.sqrt(Math.sin((y2-y1)*rad/2)**2+Math.cos(y1*rad)*Math.cos(y2*rad)*Math.sin((x2-x1)*rad/2)**2)));
-  const round={number:1,profile:'',summary:null,directions:[],weather:[],queriedAt:new Date().toISOString(),spots:[{spot:{...spot,city:shortPlace(spot.address||'')},station:null,highlight:'',straightKm:km,status:'active',leg:null}]};
-  state.session.rounds.push(round);setBusy(true);renderSession(true);if(innerWidth<=760)mapMode(true);
-  try{round.spots[0].leg=(await api('/api/leg',{input:state.session.input,spot:round.spots[0].spot,station:null})).leg;round.spots[0].status='done';}catch(e){round.spots[0].status='fail';round.spots[0].error=e.message;}
+  const round={number:1,profile:'',summary:null,directions:[],weather:[],queriedAt:new Date().toISOString(),spots:[{spot:{...spot,city:shortPlace(spot.address||'')},station:null,stationHint:'',highlight:'',straightKm:km,status:'active',leg:null}]};
+  state.session.rounds.push(round);state.selected=null;progress.step=1;setBusy(true);if(isCompact())mapMode(true);renderSession(true);
+  announce(`正在用高德查到${spot.name}要多久…`);
+  try{round.spots[0].leg=(await api('/api/leg',{input:state.session.input,spot:round.spots[0].spot,station:null,stationHint:''})).leg;round.spots[0].status='done';}catch(e){round.spots[0].status='fail';round.spots[0].error=e.message;}
   round.summary='';renderSession(true);storeSession(state.session);setBusy(false);$('#next-round').hidden=true;
+  const q=pick(state.session,round.spots[0]);announce(round.spots[0].leg?(q.seconds!=null?`查好了：到${spot.name}单程约 ${duration(q.seconds)}`:`查好了：到${spot.name}没有算出可靠的时间`):`没查到：${round.spots[0].error}`);
 },'direct');
 
 // ---------- saved ----------
+function savedTitle(s){return s.direct?`从${s.origin.name}到${s.rounds[0]?.spots[0]?.spot.name||'目的地'}`:`从${s.origin.name}出发`;}
 function renderSaved(list){
   const root=$('#saved-list');
   if(!list.length){root.replaceChildren(node('div',{class:'empty-result'},node('div',{},node('h3',{},'还没有保存的结果'),node('p',{},'回到地图，选好出发地找一次，结果会自动存在这里。'))));return;}
-  root.replaceChildren(...list.map(s=>node('article',{class:'saved-row'},node('div',{},node('h2',{},`从${s.origin.name}出发`),node('p',{},`${s.prefs.styles.map(x=>STYLE_LABEL[x]).join('、')} · ${DAYS_LABEL[s.prefs.days]} · 单程 ${s.prefs.hours} 小时内 · ${s.rounds.length} 轮 · ${s.rounds.reduce((n,r)=>n+r.spots.length,0)} 个地方`),node('p',{},`保存于 ${dateTime(s.savedAt)}`)),node('div',{class:'saved-actions'},node('button',{onclick:()=>openSession(s)},'重新打开')))));
+  root.replaceChildren(...list.map(s=>{const days=daysOf(s),title=savedTitle(s);
+    const sub=s.direct?['直接查',days&&`${days}出发`,`单程 ${s.prefs.hours} 小时内`]:[s.prefs.styles.map(x=>STYLE_LABEL[x]).join('、'),days,`单程 ${s.prefs.hours} 小时内`,`${s.rounds.length} 轮`,`${s.rounds.reduce((n,r)=>n+r.spots.length,0)} 个地方`];
+    return node('article',{class:'saved-row'},node('div',{},node('h2',{},title),node('p',{},sub.filter(Boolean).join(' · ')),node('p',{},`保存于 ${dateTime(s.savedAt)}`)),
+      node('div',{class:'saved-actions'},node('button',{type:'button',onclick:()=>openSession(s)},'重新打开'),node('button',{type:'button',class:'saved-delete','aria-label':`删除“${title}”`,onclick:e=>confirmDelete(e.currentTarget,s.id)},'删除')));}));
 }
-function openSession(s){if(state.busy)return;goExplore();state.session=s;state.origin=s.origin;updateAskOrigin();renderSession(true);feedback('已打开保存的结果，它不代表当前车次和路况。');}
+// Reopening a saved result also restores its origin and conditions on the form, so a new search never mixes the two.
+function openSession(s){
+  if(state.busy){feedback('正在查询，查完再打开保存的结果。',true);return;}
+  goExplore();state.session=s;state.origin=s.origin;state.selected=null;
+  showPrefs(s.prefs||{});
+  $('#ask-input').value=s.prefs?.note||'';const note=$('details.note');if(note)note.open=!!s.prefs?.note;
+  updateAskOrigin();prefsChanged();setBusy(false);if(isCompact())mapMode(true);renderSession(true);fitMap();
+  feedback('已打开保存的结果，它不代表当前车次和路况。');
+}
 function goExplore(){$('#explore').hidden=false;$('#saved').hidden=true;$('#show-explore').classList.add('active');$('#show-saved').classList.remove('active');requestAnimationFrame(()=>mapView.resize());}
 $('#show-explore').addEventListener('click',goExplore);
 $('#show-saved').addEventListener('click',()=>{$('#explore').hidden=true;$('#saved').hidden=false;$('#show-explore').classList.remove('active');$('#show-saved').classList.add('active');refreshSaved();});
@@ -306,15 +645,20 @@ $('#back-explore').addEventListener('click',goExplore);
 
 
 // ---------- misc wiring ----------
+const hasResults=()=>!!state.session?.rounds.length;
+function hideResults(){$('#result-section').hidden=true;$('#open-results').hidden=!hasResults();$('#explore').classList.remove('explore-has-results');mapMode(false);}
 for(const [id,delta]of [['zoom-in',1],['zoom-out',-1]])$('#'+id).addEventListener('click',()=>mapView.zoomBy(delta));
-$('#retry-map').addEventListener('click',()=>mapView.init());
-$('#close-results').addEventListener('click',()=>{$('#result-section').hidden=true;$('#open-results').hidden=!state.session;mapMode(false);});
-$('#open-results').addEventListener('click',()=>{if(state.session){renderSession(true);if(innerWidth<=760)mapMode(true);}});
+$('#retry-map').addEventListener('click',()=>{$('#connection-notice').hidden=true;state.mapFailed=false;connectionStatus();mapView.init();});
+$('#close-results').addEventListener('click',hideResults);
+$('#open-results').addEventListener('click',()=>{if(hasResults()){if(isCompact())mapMode(true);renderSession(true);}});
 $('#about-data').addEventListener('click',()=>$('#data-info').showModal());
 $('#close-data').addEventListener('click',()=>$('#data-info').close());
-$('#mobile-plan').addEventListener('click',()=>mapMode(false));$('#edit-prefs').addEventListener('click',()=>{mapMode(false);$('#ask-form').scrollIntoView({block:'start'});});
+$('#mobile-plan')?.addEventListener('click',()=>mapMode(false));
+$('#edit-prefs').addEventListener('click',()=>{hideResults();$('#step-prefs-title').scrollIntoView({block:'start'});});
 $('#empty-start').addEventListener('click',()=>{mapMode(false);$('#ask-locate').focus();});
+// Rotating into the compact layout with results open: show the results with the map, not under the form.
+matchMedia(COMPACT_MQ).addEventListener('change',e=>{if(e.matches&&!$('#result-section').hidden)mapMode(true);});
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(!$('#explore').hidden)mapView.resize();},300);});
 document.querySelectorAll('.map-pick').forEach(el=>el.remove());
-try{await api('/api/status');connectionStatus();refreshSaved();mapView.init();}catch(e){feedback(e.message,true);}
+connectionStatus();refreshSaved();mapView.init();api('/api/status').catch(e=>feedback(e.message,true));
 updateAskOrigin();prefsChanged();

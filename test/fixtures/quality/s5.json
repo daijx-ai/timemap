@@ -1,0 +1,200 @@
+{
+  "id": "s5",
+  "origin": {
+    "name": "上海市中心",
+    "location": "121.473701,31.230416",
+    "citycode": "021",
+    "adcode": "310101",
+    "address": "上海市黄浦区南京东路街道上海市人民政府"
+  },
+  "prefs": {
+    "styles": [
+      "food"
+    ],
+    "days": "weekend",
+    "hours": 3,
+    "mode": "drive",
+    "note": ""
+  },
+  "rejected": [],
+  "rounds": [
+    {
+      "number": 1,
+      "summary": "南浔古镇直线107公里，开车2小时23分就到，5A水乡老街最值得逛吃。",
+      "spots": [
+        {
+          "spot": {
+            "name": "西塘古镇",
+            "city": "嘉兴市",
+            "location": "120.893704,30.942938",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.7,
+            "tags": [
+              "5A景区",
+              "春节亲子"
+            ],
+            "amapName": "西塘古镇"
+          },
+          "straightKm": 64,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 6897,
+            "fits": true,
+            "transit": {
+              "seconds": 9525,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 6897
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "周庄古镇",
+            "city": "苏州市",
+            "location": "120.850910,31.114744",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "国家级",
+            "rating": 4.6,
+            "tags": [
+              "古镇古村",
+              "古镇四面环水"
+            ],
+            "amapName": "周庄古镇"
+          },
+          "straightKm": 61,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 6983,
+            "fits": true,
+            "transit": {
+              "seconds": 9585,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 6983
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "南浔古镇",
+            "city": "湖州市",
+            "location": "120.430911,30.869863",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "江南知名古镇"
+            ],
+            "amapName": "南浔古镇"
+          },
+          "straightKm": 107,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 8568,
+            "fits": true,
+            "transit": {
+              "seconds": 9360,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 8568
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "惠山古镇",
+            "city": "无锡市",
+            "location": "120.274704,31.579416",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "春节游园"
+            ],
+            "amapName": "惠山古镇景区"
+          },
+          "straightKm": 120,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 9075,
+            "fits": true,
+            "transit": {
+              "seconds": 9075,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 9266
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "仓桥直街",
+            "city": "绍兴市",
+            "location": "120.577947,29.997525",
+            "type": "购物服务;特色商业街;特色商业街|风景名胜;风景名胜相关;旅游景点",
+            "typecode": "061000|110000",
+            "level": null,
+            "rating": 4.8,
+            "tags": [
+              "特色街区"
+            ],
+            "amapName": "仓桥直街历史街区"
+          },
+          "straightKm": 162,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 11771,
+            "fits": false,
+            "transit": {
+              "seconds": 12414,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 11771
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "东关街",
+            "city": "扬州市",
+            "location": "119.446821,32.398188",
+            "type": "风景名胜;风景名胜;风景名胜",
+            "typecode": "110200",
+            "level": null,
+            "rating": 4.8,
+            "tags": [
+              "景区"
+            ],
+            "amapName": "扬州东关街"
+          },
+          "straightKm": 231,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 13189,
+            "fits": false,
+            "transit": {
+              "seconds": 13189,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 14186
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

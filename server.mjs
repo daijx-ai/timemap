@@ -15,11 +15,13 @@ export function readEnvFile(file,fallback=process.env) {
 export function createApp({baseDir=root,provider,mcp,llm,env=process.env}={}) {
   const files={'/':'index.html','/app.js':'app.js','/map.js':'map.js','/format.js':'format.js','/examples.js':'examples.js','/style.css':'style.css','/favicon.svg':'favicon.svg','/icons.svg':'icons.svg','/icons-LICENSE.txt':'icons-LICENSE.txt'};
   const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.txt':'text/plain'};
-  let handle;
+  // Like worker.mjs: a fresh handler (and AMap request queue) per request, only cached data is shared, so local
+  // timings and AMap call rates match production.
+  const shared={cache:new Map(),mcpCache:new Map(),cityStore:{}};
   const server=http.createServer(async(req,res)=>{
     const port=server.address()?.port;
     for(const [k,v]of Object.entries(securityHeaders))res.setHeader(k,v);
-    handle??=createHandler({readConfig:()=>readEnvFile(path.join(baseDir,'.env'),env),origins:[`http://localhost:${port}`,`http://127.0.0.1:${port}`],provider,mcp,llm});
+    const handle=createHandler({readConfig:()=>readEnvFile(path.join(baseDir,'.env'),env),origins:[`http://localhost:${port}`,`http://127.0.0.1:${port}`],provider,mcp,llm,shared});
     try {
       const host=req.headers.host||'';
       // The console accepts the loopback IP whitelist, but rejects localhost.

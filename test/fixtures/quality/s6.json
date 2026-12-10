@@ -1,0 +1,396 @@
+{
+  "id": "s6",
+  "origin": {
+    "name": "北京市中心",
+    "location": "116.397428,39.909230",
+    "citycode": "010",
+    "adcode": "110101",
+    "address": "北京市东城区东华门街道天安门"
+  },
+  "prefs": {
+    "styles": [
+      "classic",
+      "town"
+    ],
+    "days": "weekend",
+    "hours": 3,
+    "mode": "rail",
+    "note": ""
+  },
+  "rejected": [
+    {
+      "name": "正定古城",
+      "city": "石家庄市",
+      "location": "114.574037,38.144749",
+      "type": "风景名胜;风景名胜;风景名胜",
+      "typecode": "110200",
+      "level": null,
+      "rating": 4.8,
+      "tags": [
+        "古镇",
+        "春节周边"
+      ],
+      "amapName": "正定古城"
+    }
+  ],
+  "rounds": [
+    {
+      "number": 1,
+      "summary": "杨柳青古镇直线101公里，3小时1分就到，比想象近。",
+      "spots": [
+        {
+          "spot": {
+            "name": "杨柳青古镇",
+            "city": "天津市",
+            "location": "117.010214,39.135408",
+            "type": "风景名胜;风景名胜;省级景点",
+            "typecode": "110203",
+            "level": "省级",
+            "rating": 4.7,
+            "tags": [
+              "文物古迹"
+            ],
+            "amapName": "杨柳青古镇"
+          },
+          "straightKm": 101,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 8857,
+            "fits": true,
+            "transit": {
+              "seconds": 10862,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 8857
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "清西陵",
+            "city": "保定市",
+            "location": "115.362235,39.371801",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "国家级",
+            "rating": 4.6,
+            "tags": [
+              "世界文化遗产",
+              "春节周边"
+            ],
+            "amapName": "清西陵"
+          },
+          "straightKm": 107,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 9431,
+            "fits": true,
+            "transit": {
+              "seconds": 13740,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 9431
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "正定古城",
+            "city": "石家庄市",
+            "location": "114.574037,38.144749",
+            "type": "风景名胜;风景名胜;风景名胜",
+            "typecode": "110200",
+            "level": null,
+            "rating": 4.8,
+            "tags": [
+              "古镇",
+              "春节周边"
+            ],
+            "amapName": "正定古城"
+          },
+          "straightKm": 252,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 13558,
+            "fits": false,
+            "transit": {
+              "seconds": 14006,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 13558
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "金山岭长城",
+            "city": "承德市",
+            "location": "117.248826,40.697879",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.7,
+            "tags": [
+              "5A景区",
+              "万里长城的精华地段"
+            ],
+            "amapName": "金山岭长城"
+          },
+          "straightKm": 114,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 9980,
+            "fits": true,
+            "transit": {
+              "seconds": 16140,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 9980
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "山海关古城",
+            "city": "秦皇岛市",
+            "location": "119.762287,40.009984",
+            "type": "风景名胜;风景名胜;风景名胜",
+            "typecode": "110200",
+            "level": null,
+            "rating": 4.5,
+            "tags": [
+              "古镇古村"
+            ],
+            "amapName": "山海关古城景区"
+          },
+          "straightKm": 287,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 15508,
+            "fits": false,
+            "transit": {
+              "seconds": 17640,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 15508
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "避暑山庄",
+            "city": "承德市",
+            "location": "117.934794,40.995449",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.7,
+            "tags": [
+              "5A景区",
+              "最大古代帝王宫苑"
+            ],
+            "amapName": "承德避暑山庄"
+          },
+          "straightKm": 178,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 13244,
+            "fits": false,
+            "transit": {
+              "seconds": 32880,
+              "rail": false
+            },
+            "drive": {
+              "seconds": 13244
+            }
+          }
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "summary": "平遥古城直线474公里，看着远，其实6小时14分就能到。",
+      "spots": [
+        {
+          "spot": {
+            "name": "隆兴寺",
+            "city": "石家庄市",
+            "location": "114.582550,38.144315",
+            "type": "风景名胜;风景名胜;寺庙道观",
+            "typecode": "110205",
+            "level": null,
+            "rating": 4.8,
+            "tags": [
+              "寺庙",
+              "中国十大名寺之一"
+            ],
+            "amapName": "隆兴寺"
+          },
+          "straightKm": 251,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 13500,
+            "fits": false,
+            "transit": {
+              "seconds": 13960,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 13500
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "云冈石窟",
+            "city": "大同市",
+            "location": "113.137763,40.113157",
+            "type": "风景名胜;风景名胜;世界遗产",
+            "typecode": "110201",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "规模最大石窟群"
+            ],
+            "amapName": "云冈石窟"
+          },
+          "straightKm": 279,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 15720,
+            "fits": false,
+            "transit": {
+              "seconds": 15720,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 20221
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "曲阜三孔",
+            "city": "济宁市",
+            "location": "116.991965,35.597051",
+            "type": "风景名胜;风景名胜;世界遗产",
+            "typecode": "110201",
+            "level": "世界遗产",
+            "rating": 4.6,
+            "tags": [
+              "文物古迹",
+              "春节游园"
+            ],
+            "amapName": "曲阜三孔景区-孔府"
+          },
+          "straightKm": 482,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 16822,
+            "fits": false,
+            "transit": {
+              "seconds": 16822,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 24224
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "台儿庄古城",
+            "city": "枣庄市",
+            "location": "117.742110,34.557425",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "天下第一庄之称"
+            ],
+            "amapName": "台儿庄古城"
+          },
+          "straightKm": 607,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 19320,
+            "fits": false,
+            "transit": {
+              "seconds": 19320,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 30047
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "龙门石窟",
+            "city": "洛阳市",
+            "location": "112.477482,34.558727",
+            "type": "风景名胜;风景名胜;世界遗产",
+            "typecode": "110201",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "石刻艺术绚丽宝库"
+            ],
+            "amapName": "龙门石窟"
+          },
+          "straightKm": 689,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 19380,
+            "fits": false,
+            "transit": {
+              "seconds": 19380,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 35035
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "平遥古城",
+            "city": "晋中市",
+            "location": "112.183509,37.204136",
+            "type": "风景名胜;风景名胜;世界遗产",
+            "typecode": "110201",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "保存最完好的古城"
+            ],
+            "amapName": "平遥古城"
+          },
+          "straightKm": 474,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 22452,
+            "fits": false,
+            "transit": {
+              "seconds": 22452,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 26303
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

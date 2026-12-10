@@ -1,0 +1,201 @@
+{
+  "id": "s1",
+  "origin": {
+    "name": "杭州市中心",
+    "location": "120.155070,30.274085",
+    "citycode": "0571",
+    "adcode": "330105",
+    "address": "浙江省杭州市拱墅区米市巷街道杭州市人民政府浙江省行政中心二号院"
+  },
+  "prefs": {
+    "styles": [
+      "town"
+    ],
+    "days": "weekend",
+    "hours": 3,
+    "mode": "any",
+    "note": ""
+  },
+  "rejected": [],
+  "rounds": [
+    {
+      "number": 1,
+      "summary": "南浔古镇直线71公里，开车1小时53分就到，5A水乡里评分最高。",
+      "spots": [
+        {
+          "spot": {
+            "name": "安昌古镇",
+            "city": "绍兴市",
+            "location": "120.495973,30.135906",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "国家级",
+            "rating": 4.7,
+            "tags": [
+              "古镇古村"
+            ],
+            "amapName": "安昌古镇"
+          },
+          "straightKm": 36,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 5153,
+            "fits": true,
+            "transit": {
+              "seconds": 10200,
+              "rail": false
+            },
+            "drive": {
+              "seconds": 5153
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "乌镇西栅",
+            "city": "嘉兴市",
+            "location": "120.484263,30.750270",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.7,
+            "tags": [
+              "5A景区",
+              "江南古镇佼佼者"
+            ],
+            "amapName": "乌镇西栅景区"
+          },
+          "straightKm": 62,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 6370,
+            "fits": true,
+            "transit": {
+              "seconds": 26700,
+              "rail": false
+            },
+            "drive": {
+              "seconds": 6370
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "南浔古镇",
+            "city": "湖州市",
+            "location": "120.430911,30.869863",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "江南知名古镇"
+            ],
+            "amapName": "南浔古镇"
+          },
+          "straightKm": 71,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 6796,
+            "fits": true,
+            "transit": {
+              "seconds": 23100,
+              "rail": false
+            },
+            "drive": {
+              "seconds": 6796
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "西塘古镇",
+            "city": "嘉兴市",
+            "location": "120.893704,30.942938",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.7,
+            "tags": [
+              "5A景区",
+              "春节亲子"
+            ],
+            "amapName": "西塘古镇"
+          },
+          "straightKm": 103,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 7509,
+            "fits": true,
+            "transit": {
+              "seconds": 8940,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 7509
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "同里古镇",
+            "city": "苏州市",
+            "location": "120.723765,31.154999",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.5,
+            "tags": [
+              "5A景区",
+              "江南六大古镇之一"
+            ],
+            "amapName": "苏州同里古镇旅游区"
+          },
+          "straightKm": 112,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 8283,
+            "fits": true,
+            "transit": {
+              "seconds": 20208,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 8283
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "周庄古镇",
+            "city": "苏州市",
+            "location": "120.850910,31.114744",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "国家级",
+            "rating": 4.6,
+            "tags": [
+              "古镇古村",
+              "古镇四面环水"
+            ],
+            "amapName": "周庄古镇"
+          },
+          "straightKm": 115,
+          "leg": {
+            "fastest": "drive",
+            "fastSeconds": 8634,
+            "fits": true,
+            "transit": {
+              "seconds": 10460,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 8634
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

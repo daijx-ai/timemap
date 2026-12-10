@@ -1,0 +1,173 @@
+{
+  "id": "s2",
+  "origin": {
+    "name": "广州市中心",
+    "location": "113.264385,23.129112",
+    "citycode": "020",
+    "adcode": "440104",
+    "address": "广东省广州市越秀区北京街道广州市人民政府"
+  },
+  "prefs": {
+    "styles": [
+      "nature"
+    ],
+    "days": "short",
+    "hours": 4,
+    "mode": "any",
+    "note": ""
+  },
+  "rejected": [],
+  "rounds": [
+    {
+      "number": 1,
+      "summary": "丹霞山直线216公里，3小时15分就到，名山看海首选。",
+      "spots": [
+        {
+          "spot": {
+            "name": "丹霞山",
+            "city": "韶关市",
+            "location": "113.732609,25.026080",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "造型奇绝超凡脱俗"
+            ],
+            "amapName": "中国丹霞山世界地质公园"
+          },
+          "straightKm": 216,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 11700,
+            "fits": true,
+            "transit": {
+              "seconds": 11700,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 13450
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "海陵岛大角湾",
+            "city": "阳江市",
+            "location": "111.847476,21.569849",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.4,
+            "tags": [
+              "5A景区",
+              "海岸线曲折多湾"
+            ],
+            "amapName": "海陵岛大角湾海上丝路旅游区"
+          },
+          "straightKm": 226,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 11700,
+            "fits": true,
+            "transit": {
+              "seconds": 11700,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 13101
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "东江湖",
+            "city": "郴州市",
+            "location": "113.264152,25.934424",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.7,
+            "tags": [
+              "5A景区",
+              "大型水利风景区"
+            ],
+            "amapName": "东江湖旅游区"
+          },
+          "straightKm": 312,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 13080,
+            "fits": true,
+            "transit": {
+              "seconds": 13080,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 20397
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "武功山",
+            "city": "萍乡市",
+            "location": "114.159907,27.473856",
+            "type": "风景名胜;风景名胜;风景名胜",
+            "typecode": "110200",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "春节周边"
+            ],
+            "amapName": "萍乡武功山国家级风景名胜区"
+          },
+          "straightKm": 491,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 21300,
+            "fits": false,
+            "transit": {
+              "seconds": 21300,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 29249
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "涠洲岛",
+            "city": "北海市",
+            "location": "109.116359,21.041932",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.6,
+            "tags": [
+              "5A景区",
+              "春节亲子"
+            ],
+            "amapName": "涠洲岛"
+          },
+          "straightKm": 486,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 52620,
+            "fits": false,
+            "transit": {
+              "seconds": 52620,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 53881
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

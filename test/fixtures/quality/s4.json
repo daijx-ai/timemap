@@ -1,0 +1,203 @@
+{
+  "id": "s4",
+  "origin": {
+    "name": "西安市",
+    "location": "108.939645,34.343207",
+    "citycode": "029",
+    "adcode": "610112",
+    "address": "陕西省 西安市 未央区"
+  },
+  "prefs": {
+    "styles": [
+      "classic",
+      "museum"
+    ],
+    "days": "long",
+    "hours": 5,
+    "mode": "rail",
+    "note": ""
+  },
+  "rejected": [],
+  "rounds": [
+    {
+      "number": 1,
+      "summary": "龙门石窟直线325公里，3小时19分就到，经典名胜首选。",
+      "spots": [
+        {
+          "spot": {
+            "name": "龙门石窟",
+            "city": "洛阳市",
+            "location": "112.477482,34.558727",
+            "type": "风景名胜;风景名胜;世界遗产",
+            "typecode": "110201",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "石刻艺术绚丽宝库"
+            ],
+            "amapName": "龙门石窟"
+          },
+          "straightKm": 325,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 11946,
+            "fits": true,
+            "transit": {
+              "seconds": 11946,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 19028
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "麦积山风景名胜区",
+            "city": "天水市",
+            "location": "106.001186,34.367288",
+            "type": "风景名胜;风景名胜;国家级景点",
+            "typecode": "110202",
+            "level": "5A",
+            "rating": 4.7,
+            "tags": [
+              "5A景区",
+              "石窟文化保存完好"
+            ],
+            "amapName": "麦积山风景名胜区"
+          },
+          "straightKm": 270,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 13533,
+            "fits": true,
+            "transit": {
+              "seconds": 13533,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 15821
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "平遥古城",
+            "city": "晋中市",
+            "location": "112.183509,37.204136",
+            "type": "风景名胜;风景名胜;世界遗产",
+            "typecode": "110201",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "保存最完好的古城"
+            ],
+            "amapName": "平遥古城"
+          },
+          "straightKm": 432,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 16500,
+            "fits": true,
+            "transit": {
+              "seconds": 16500,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 22477
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "三星堆博物馆",
+            "city": "德阳市",
+            "location": "104.218621,31.001439",
+            "type": "科教文化服务;博物馆;博物馆",
+            "typecode": "140100",
+            "level": null,
+            "rating": 4.8,
+            "tags": [
+              "博物馆",
+              "春节周边"
+            ],
+            "amapName": "三星堆博物馆"
+          },
+          "straightKm": 577,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 19920,
+            "fits": false,
+            "transit": {
+              "seconds": 19920,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 33774
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "云冈石窟",
+            "city": "大同市",
+            "location": "113.137763,40.113157",
+            "type": "风景名胜;风景名胜;世界遗产",
+            "typecode": "110201",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "规模最大石窟群"
+            ],
+            "amapName": "云冈石窟"
+          },
+          "straightKm": 741,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 24300,
+            "fits": false,
+            "transit": {
+              "seconds": 24300,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 37748
+            }
+          }
+        },
+        {
+          "spot": {
+            "name": "五台山",
+            "city": "忻州市",
+            "location": "113.590117,38.967437",
+            "type": "风景名胜;风景名胜;世界遗产",
+            "typecode": "110201",
+            "level": "5A",
+            "rating": 4.8,
+            "tags": [
+              "5A景区",
+              "世界级佛教圣地"
+            ],
+            "amapName": "五台山风景名胜区"
+          },
+          "straightKm": 660,
+          "leg": {
+            "fastest": "transit",
+            "fastSeconds": 28140,
+            "fits": false,
+            "transit": {
+              "seconds": 28140,
+              "rail": true
+            },
+            "drive": {
+              "seconds": 34193
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
