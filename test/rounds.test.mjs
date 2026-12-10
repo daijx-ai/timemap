@@ -47,15 +47,15 @@ test('plan keeps only places found in AMap, skips shown and rejected ones, and a
 test('plan drops places beyond what high-speed rail could reach in the chosen hours',async()=>{
   const amap=fakeAmap();const beijing={name:'北京市中心',location:'116.397428,39.90923',citycode:'010',adcode:'110101'};
   const r=await planSpots({amap,llm:fakeLlm({candidates:[{spot:'灵山大佛',city:'无锡'},{spot:'西湖',city:'杭州'}]}),origin:beijing,prefs:{...prefs,hours:3},round:{},now:'2099-09-23T10:00'}).catch(e=>e);
-  assert.equal(r.code,'NO_SPOTS','Wuxi and Hangzhou are over 900 km from Beijing');
+  assert.equal(r.code,'NO_SPOTS','Wuxi and Hangzhou are over 750 km from Beijing');
   const near=await planSpots({amap:fakeAmap(),llm:fakeLlm({candidates:[{spot:'灵山大佛',city:'无锡'}]}),origin:shanghai,prefs:{...prefs,hours:1},round:{},now:'2099-09-23T10:00'});
-  assert.equal(near.spots.length,1,'Shanghai to Wuxi is within 300 km');
+  assert.equal(near.spots.length,1,'Shanghai to Wuxi is within 250 km');
 });
 
 test('when too few places are within reach, the planner asks once more for nearer ones',async()=>{
   const seen=[];const llm={async chat(messages){seen.push(messages[0].content);return seen.length===1?{candidates:[{spot:'西湖',city:'杭州'}]}:{candidates:[{spot:'灵山大佛',city:'无锡'},{spot:'乌镇西栅',city:'嘉兴'}]};}};
   const r=await planSpots({amap:fakeAmap(),llm,origin:shanghai,prefs:{...prefs,hours:1},round:{},now:'2099-09-23T10:00'});
-  assert.equal(seen.length,2);assert.match(seen[1],/上一次的推荐有些太远/);assert.match(seen[1],/300 公里以内/);
+  assert.equal(seen.length,2);assert.match(seen[1],/上一次的推荐有些太远/);assert.match(seen[1],/250 公里以内/);
   assert.deepEqual(r.spots.map(x=>x.spot.name).sort(),['乌镇西栅','灵山大佛','西湖'].sort(),'first answer kept, second answer adds nearer places');
 });
 
