@@ -52,7 +52,7 @@ export class InteractiveMap {
       if(!response.ok)throw new Error(config.error?.message||'交互地图尚未配置。');
       const AMap=await loadSdk(config);
       if(this.map)this.map.destroy();
-      this.map=new AMap.Map(this.container,{viewMode:'2D',zoom:4,center:[108,35],resizeEnable:true,dragEnable:true,zoomEnable:true,scrollWheel:false,doubleClickZoom:true,touchZoom:true,keyboardEnable:true,animateEnable:!matchMedia('(prefers-reduced-motion: reduce)').matches});
+      this.map=new AMap.Map(this.container,{viewMode:'2D',zoom:innerWidth<=760?4.2:4.6,center:innerWidth<=760?[113,26]:[112,33],resizeEnable:true,dragEnable:true,zoomEnable:true,scrollWheel:false,doubleClickZoom:true,touchZoom:true,keyboardEnable:true,animateEnable:!matchMedia('(prefers-reduced-motion: reduce)').matches});
       await new Promise((resolve,reject)=>{
         const timer=setTimeout(()=>reject(new Error('地图底图加载超时，请检查 Key 类型、白名单和网络。')),20000);
         this.map.on('complete',()=>{clearTimeout(timer);resolve();});

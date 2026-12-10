@@ -52,6 +52,13 @@ test('plan drops places beyond what high-speed rail could reach in the chosen ho
   assert.equal(near.spots.length,1,'Shanghai to Wuxi is within 300 km');
 });
 
+test('when too few places are within reach, the planner asks once more for nearer ones',async()=>{
+  const seen=[];const llm={async chat(messages){seen.push(messages[0].content);return seen.length===1?{candidates:[{spot:'西湖',city:'杭州'}]}:{candidates:[{spot:'灵山大佛',city:'无锡'},{spot:'乌镇西栅',city:'嘉兴'}]};}};
+  const r=await planSpots({amap:fakeAmap(),llm,origin:shanghai,prefs:{...prefs,hours:1},round:{},now:'2099-09-23T10:00'});
+  assert.equal(seen.length,2);assert.match(seen[1],/上一次的推荐有些太远/);assert.match(seen[1],/300 公里以内/);
+  assert.deepEqual(r.spots.map(x=>x.spot.name).sort(),['乌镇西栅','灵山大佛','西湖'].sort(),'first answer kept, second answer adds nearer places');
+});
+
 test('plan refuses without an origin and reports when nothing could be verified',async()=>{
   await assert.rejects(()=>planSpots({amap:fakeAmap(),llm:fakeLlm({}),origin:null,prefs}),{code:'NEED_ORIGIN'});
   const empty=fakeAmap();empty.placeText=async()=>({pois:[]});

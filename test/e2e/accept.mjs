@@ -46,7 +46,7 @@ R.G_meta=await p.textContent('#result-meta');R.G_profile=await p.$eval('.profile
 const secondRound=await p.$$eval('.spot-card h3',x=>x.map(e=>e.innerText));R.G_cards=secondRound;R.G_repeats=secondRound.filter(n=>firstRound.includes(n));await shot('8-round2');
 // H: route details with the lazily loaded return trip
 await p.click('.spot-card .spot-actions details.how summary');await p.waitForSelector('.return-slot .how-title, .return-slot .warning',{timeout:60000});R.H_return=(await p.textContent('.return-slot')).slice(0,60);await shot('9-detail');
-if(mobile){await p.click('#mobile-plan');await p.waitForTimeout(800);R.I_sheetBack=await vis('#planner');}
+if(mobile){await p.click('#edit-prefs');await p.waitForTimeout(800);R.I_sheetBack=await vis('#planner');}
 if(!mobile){await p.click('#show-saved');await p.waitForSelector('.saved-row');R.J_saved=await p.$$eval('.saved-row',x=>x.length);await p.click('.saved-row button');await p.waitForSelector('#result-section:not([hidden])');R.J_reopen=await p.$$eval('.spot-card',x=>x.length);}
 await fit('end');R.overflow=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);R.errs=errs;
 console.log(JSON.stringify(R,null,1));await b.close();
