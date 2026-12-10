@@ -1,4 +1,5 @@
-import {InteractiveMap} from './map.js?v=0.6.2';
+import {InteractiveMap} from './map.js?v=0.6.3';
+import {duration,fmtShort} from './format.js?v=0.6.3';
 const $=s=>document.querySelector(s);
 const state={origin:null,busy:false,searchSeq:{origin:0,direct:0},map:{pick:null,points:[],legs:[],spokes:[],ends:null},session:null,selected:null};
 const mapView=new InteractiveMap({container:$('#map-sdk'),empty:$('#map-empty'),onPick:pickMapLocation,onSelect:i=>selectSpot(i),onReady:()=>{connectionStatus();},onError:m=>feedback(m,true)});
@@ -6,8 +7,6 @@ const mapView=new InteractiveMap({container:$('#map-sdk'),empty:$('#map-empty'),
 // ---------- helpers ----------
 function node(tag,attrs={},...children){const n=document.createElement(tag);for(const [k,v]of Object.entries(attrs)){if(v===null||v===undefined||v===false)continue;if(k==='class')n.className=v;else if(k.startsWith('on'))n.addEventListener(k.slice(2),v);else n.setAttribute(k,v===true?'':v);}for(const c of children.flat()){if(c!==null&&c!==undefined&&c!==false)n.append(c instanceof Node?c:document.createTextNode(String(c)));}return n;}
 function icon(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),use=document.createElementNS('http://www.w3.org/2000/svg','use');svg.setAttribute('class','icon');svg.setAttribute('aria-hidden','true');use.setAttribute('href','/icons.svg#'+name);svg.append(use);return svg;}
-const duration=s=>s==null?'未知':`${s>=3600?Math.floor(s/3600)+'小时':''}${Math.round(s%3600/60)}分`;
-const fmtShort=s=>s==null?'未查到':s>=3600?`${(s/3600).toFixed(1).replace(/\.0$/,'')}小时`:`${Math.round(s/60)}分`;
 const money=v=>v==null?'':`¥${Number(v).toFixed(0)}`;
 const dateTime=v=>v?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(v)):'';
 const clockTime=v=>/^\d{4}$/.test(v)?v.slice(0,2)+':'+v.slice(2):v;
