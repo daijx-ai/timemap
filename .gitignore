@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+data/
+node_modules/
+.DS_Store
+artifacts/
+# 本机内部文档与参赛材料，不公开
+开发记录.md
+TASKS.md
+原始想法.md
+参赛材料/
+.trash/
+.wrangler/
