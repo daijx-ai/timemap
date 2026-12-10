@@ -9,18 +9,31 @@ export const fitsWithin=(sec,hours)=>sec!=null&&Math.round(sec/60)<=hours*60;
 export const netSeconds=part=>part?.seconds==null?null:part.seconds-(part.bufferSeconds??1800);
 // "Looks far, is close": at least 150 km in a straight line, covered at 75 km/h or better door to door.
 export const contrast=(km,netSec)=>netSec!=null&&km>=150&&km/(Math.max(600,netSec)/3600)>=75;
+// The card's tag (and the finish request, contract C9) judged on the way the card shows (live 2026-12-10: 12 of 42 cards,
+// among them 4小时33分 trips and 2-hour highway drives). On top of the base rule: at most 4 hours as shown (the 4–5 hour
+// ring never reads "其实近"); rail or bus at least 30 minutes faster than this place's own drive; a drive at 85 km/h or more.
+// The caller also requires the card to be within the visitor's limit.
+export function contrastOf(km,leg,mode,seconds){
+  const part=leg?.[mode];if(!part||seconds==null||!fitsWithin(seconds,4))return false;
+  const net=netSeconds(part);if(!contrast(km,net))return false;
+  if(mode==='drive')return km/(Math.max(600,net)/3600)>=85;
+  const d=leg.drive?.seconds;return d==null||d-seconds>=1800;
+}
+// A transit answer is slow when it takes more than 1.8× the drive without the station allowance. Sessions saved by 0.8
+// drafts compared it with the allowance (三苏祠 C5659 was flagged at 1.98×, 1.54× without), so the stored flag is re-judged.
+export const isSlow=leg=>{const t=leg?.transit,d=leg?.drive;return !!t?.slow&&(d?.seconds==null||netSeconds(t)>1.8*d.seconds);};
 
 // Which way of travelling a card shows, judged against the visitor's one-way limit.
 // rail: high-speed rail unless it is over the limit while driving fits; drive: the same the other way round;
-// any: the fastest. A transit answer flagged slow (a long bus/slow-train chain) is used only when nothing else exists.
-// A place that needs a ferry has no usable time at all.
+// any: the fastest. A transit answer that is slow (a long bus/slow-train chain) is used only when nothing else exists.
+// rough: AMap's route is very slow (a boat or a long mountain road may be involved); the time is shown as a reference.
 export function pickMode(leg,prefMode='any',hours=3){
   const pref=prefMode==='rail'?'transit':prefMode==='drive'?'drive':null;
-  const out={mode:null,seconds:null,fits:false,pref,prefSeconds:pref?leg?.[pref]?.seconds??null:null,prefOver:false,slow:false,ferry:false};
+  const out={mode:null,seconds:null,fits:false,pref,prefSeconds:pref?leg?.[pref]?.seconds??null:null,prefOver:false,slow:false,rough:false};
   if(!leg)return out;
-  if(leg.suspect==='ferry')return {...out,ferry:true};
-  const t=leg.transit?.seconds!=null?leg.transit:null,d=leg.drive?.seconds!=null?leg.drive:null;
-  const fit=p=>!!p&&fitsWithin(p.seconds,hours),usableT=t&&!t.slow?t:null;
+  out.rough=leg.suspect==='slow-route'||leg.suspect==='ferry';
+  const t=leg.transit?.seconds!=null?leg.transit:null,d=leg.drive?.seconds!=null?leg.drive:null,slow=!!t&&isSlow(leg);
+  const fit=p=>!!p&&fitsWithin(p.seconds,hours),usableT=t&&!slow?t:null;
   const fastest=()=>{const c=[d&&['drive',d],usableT&&['transit',usableT]].filter(Boolean).sort((a,b)=>a[1].seconds-b[1].seconds)[0];return c?c[0]:t?'transit':null;};
   let mode,prefUsable=false;
   if(prefMode==='rail'){prefUsable=!!(usableT&&usableT.rail);mode=prefUsable&&(fit(usableT)||!fit(d))?'transit':fastest();}
@@ -28,5 +41,5 @@ export function pickMode(leg,prefMode='any',hours=3){
   else mode=fastest();
   if(!mode)return out;
   const part=mode==='drive'?d:t,seconds=part.seconds;
-  return {...out,mode,seconds,fits:fitsWithin(seconds,hours),prefOver:!!pref&&prefUsable&&mode!==pref,slow:mode==='transit'&&!!t.slow};
+  return {...out,mode,seconds,fits:fitsWithin(seconds,hours),prefOver:!!pref&&prefUsable&&mode!==pref,slow:mode==='transit'&&slow};
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {duration,fmtShort,fitsWithin,netSeconds,contrast,pickMode} from '../public/format.js';
+import {duration,fmtShort,fitsWithin,netSeconds,contrast,contrastOf,pickMode,isSlow} from '../public/format.js';
 test('durations carry rounded minutes into hours',()=>{
   assert.equal(duration(10780),'3小时0分');assert.equal(duration(3599),'1小时0分');assert.equal(duration(7230),'2小时1分');assert.equal(duration(59),'1分');assert.equal(duration(null),'未知');
   for(let s=0;s<20000;s+=7)assert.doesNotMatch(duration(s),/60分/);
@@ -53,9 +53,13 @@ test('a slow bus or slow-train chain is used only when nothing else exists',()=>
   const only=pickMode({transit:{seconds:26700,rail:false,slow:true},drive:null},'any',3);
   assert.equal(only.mode,'transit');assert.equal(only.slow,true);assert.equal(only.fits,false);
 });
-test('a place reached by ferry has no time and never fits',()=>{
-  const weizhou={suspect:'ferry',fastest:null,fastSeconds:null,fits:false,transit:{seconds:52620,rail:true},drive:{seconds:53881}};
-  for(const mode of ['any','rail','drive']){const p=pickMode(weizhou,mode,4);assert.equal(p.ferry,true);assert.equal(p.mode,null);assert.equal(p.seconds,null);assert.equal(p.fits,false);}
+// A very slow route keeps AMap's real time and is only marked rough (sessions saved by 0.8 drafts say 'ferry').
+test('a very slow route keeps its real time and is marked rough',()=>{
+  for(const suspect of ['slow-route','ferry']){
+    const weizhou={suspect,fastest:null,fastSeconds:null,fits:false,transit:{seconds:52620,rail:true,bufferSeconds:1800},drive:{seconds:53881,bufferSeconds:0}};
+    for(const mode of ['any','rail','drive']){const p=pickMode(weizhou,mode,4);assert.equal(p.rough,true);assert.ok(p.mode);assert.ok(p.seconds>50000);assert.equal(p.fits,false);}
+  }
+  assert.equal(pickMode({transit:{seconds:3600},drive:{seconds:3000}},'any',3).rough,false);
   assert.deepEqual(pickMode(null,'any',3).mode,null);
 });
 // Recorded 2026-12-10, audit s1, s2, s4, s5: [straight km, net seconds of the way the card shows].
@@ -65,4 +69,31 @@ test('"looks far, is close" needs a real gap between distance and time',()=>{
   const far={'s2 丹霞山':[216,9900],'s4 龙门石窟':[325,10146]};
   for(const [name,[km,net]] of Object.entries(far))assert.equal(contrast(km,net),true,name);
   assert.equal(contrast(300,null),false);
+});
+
+// Live 2026-12-10: the slow flag compared rail with its 30-minute allowance against a drive without one.
+// 三苏祠 C5659 (net 105 min vs 68 by car) and 独乐寺 V3683 (net 148 vs 94) are not slow; 罗浮山 G3078 (net 166 vs 80) is.
+test('a stored slow flag is re-judged without the station allowance',()=>{
+  const sansu={transit:{seconds:8100,bufferSeconds:1800,rail:true,slow:true,trains:['C5659']},drive:{seconds:4082,bufferSeconds:0}};
+  assert.equal(isSlow(sansu),false);const p=pickMode(sansu,'rail',3);assert.equal(p.mode,'transit');assert.equal(p.seconds,8100);
+  const dule={transit:{seconds:10680,bufferSeconds:1800,rail:true,slow:true,trains:['V3683']},drive:{seconds:5647,bufferSeconds:0}};
+  assert.equal(pickMode(dule,'rail',3).mode,'transit');
+  const luofu={transit:{seconds:11790,bufferSeconds:1800,rail:true,slow:true,trains:['G3078'],via:'station'},drive:{seconds:4802,bufferSeconds:0}};
+  assert.equal(isSlow(luofu),true);assert.equal(pickMode(luofu,'rail',4).mode,'drive');
+});
+// Live 2026-12-10 (西安 5 小时, 广州 4 小时, 上海 自驾, 北京): 12 of 42 cards carried the tag, among them 4小时33分 trips and
+// 2-hour highway drives. Deliberate change from the audit review: 丹霞山 (高铁 3小时13分, 自驾 3小时14分) no longer counts,
+// because rail is not faster than the car there.
+test('"looks far, is close" only for a fast way that is clearly better than the car and at most 4 hours',()=>{
+  const T=(seconds,drive)=>({transit:{seconds,bufferSeconds:1800,rail:true},drive:drive==null?null:{seconds:drive,bufferSeconds:0}});
+  const D=(drive,t)=>({transit:t==null?null:{seconds:t,bufferSeconds:1800,rail:true},drive:{seconds:drive,bufferSeconds:0}});
+  const yes={'xa 古墓博物馆':[321,T(11914,14797),'transit',11914],'xa 龙门石窟':[325,T(11984,16813),'transit',11984],'xa 商都遗址博物院':[437,T(13624,20079),'transit',13624],'xa 河南博物院':[436,T(13864,19586),'transit',13864],'gz 东江湖':[312,T(12840,18158),'transit',12840]};
+  const no={'xa 开封城墙 4小时33分':[498,T(16402,22170),'transit',16402],'xa 平遥古城 4小时35分':[432,T(16500,20161),'transit',16500],'gz 海陵岛 car faster':[226,T(11520,10752),'transit',11520],
+    'gz 丹霞山 car as fast':[216,T(11580,11668),'transit',11580],'sh 河坊街 highway drive':[167,D(7674,9428),'drive',7674],'bj 开元寺塔 highway drive':[198,D(9269,13463),'drive',9269]};
+  for(const [name,[km,leg,mode,sec]] of Object.entries(yes))assert.equal(contrastOf(km,leg,mode,sec),true,name);
+  for(const [name,[km,leg,mode,sec]] of Object.entries(no))assert.equal(contrastOf(km,leg,mode,sec),false,name);
+  assert.equal(contrastOf(500,{transit:{seconds:9000,bufferSeconds:1800}},'transit',9000),true,'no car time: rail alone decides');
+  assert.equal(contrastOf(300,null,'transit',null),false);
+  // The base distance/speed rule is unchanged.
+  assert.equal(contrast(216,9900),true);assert.equal(contrast(103,5709),false);
 });

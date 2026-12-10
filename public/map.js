@@ -200,7 +200,8 @@ export class InteractiveMap {
   }
   declutterSoon() {if(this.declutterFrame)return;this.declutterFrame=frame(()=>frame(()=>{this.declutterFrame=null;this.declutter();}));}
   // Labels are compared in order (selected, origin, places within the limit, places over it); a label covered by one
-  // kept before it shrinks to a tier-coloured dot (.pin.collapsed) that sits on top.
+  // kept before it shrinks to a tier-coloured dot (.pin.collapsed) that sits below every label, so it never hides part
+  // of a time (live 2026-12-10, 390 wide: a dot over "1小时41分" read "1/•41分").
   declutter() {
     if(!this.ready||!this.pins.length)return;
     const kept=[];
@@ -208,7 +209,7 @@ export class InteractiveMap {
       pin.el.classList.remove('collapsed');
       const r=pin.el.getBoundingClientRect();if(!r.width)continue;
       const covered=pin.rank>1&&kept.some(k=>r.left<k.right-1&&r.right>k.left+1&&r.top<k.bottom-1&&r.bottom>k.top+1);
-      if(covered){pin.el.classList.add('collapsed');pin.marker.setzIndex(140);}
+      if(covered){pin.el.classList.add('collapsed');pin.marker.setzIndex(105);}
       else{kept.push(r);pin.marker.setzIndex(pin.z);}
     }
   }

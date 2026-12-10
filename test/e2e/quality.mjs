@@ -1,5 +1,5 @@
 // Opt-in only: PORT=8787 node test/e2e/quality.mjs --live
-// Starts no server and reads no credentials. At most 4 plan + 24 leg + 4 finish HTTP requests.
+// Starts no server and reads no credentials. At most 4 plan + 24 leg + 4 finish HTTP requests (finish calls no model).
 import {readFileSync} from 'node:fs';
 import {checkRound} from '../quality-check.mjs';
 import * as format from '../../public/format.js';
@@ -30,7 +30,7 @@ if(!process.argv.includes('--live')||typeof format.pickMode!=='function'){
     }
     const places=spots.filter(x=>x.leg&&pick(x.leg).seconds!=null).map(x=>{
      const p=pick(x.leg),minutes=Math.round(p.seconds/60);
-     return {...x.spot,straightKm:x.straightKm,oneWayMinutes:minutes,oneWayText:format.duration(p.seconds),mode:p.mode,fits:p.fits,contrast:format.contrast(x.straightKm,format.netSeconds(x.leg[p.mode])),style:x.style};
+     return {...x.spot,straightKm:x.straightKm,oneWayMinutes:minutes,oneWayText:format.duration(p.seconds),mode:p.mode,fits:p.fits,contrast:p.fits&&format.contrastOf(x.straightKm,x.leg,p.mode,p.seconds),rail:p.mode==='transit'&&!!x.leg.transit?.rail,rough:p.rough,style:x.style};
     });
     if(!places.length)throw Error(`${id} 第 ${number} 轮没有可总结的路线`);
     const finish=await post('finish',{input:plan.input,prefs:session.prefs,round,places});

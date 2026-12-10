@@ -2,7 +2,7 @@
 // All /api calls are answered from fixtures (harness.mockApi), so a run spends no AMap web-service or DeepSeek quota.
 // The interactive map still loads from AMap as in matrix.mjs; --no-map blocks it (the page then shows its
 // "map failed" notice, which on some layouts sits over buttons, so use it only for quick logic runs).
-//   node test/e2e/flows.mjs [baseUrl] [--size iphone14,mac-1440] [--flow main,limit,reopen,direct,midway] [--no-map] [--jobs 3]
+//   node test/e2e/flows.mjs [baseUrl] [--size iphone14,mac-1440] [--flow main,limit,reopen,direct,midway,busyclose,rows,slowrail,slowroute,waiting,reframe,empty,finishguard] [--no-map] [--jobs 3]
 // Exit code 1 when any check fails; each failure names the size, the flow, the check and what was seen.
 import {SIZES,COMPACT_MQ,launch,mockApi,injectSession,loadScenario} from './harness.mjs';
 import {chromium} from 'playwright';
@@ -41,13 +41,58 @@ async function outboundCheck(page,key){
 function sumRows(rows){let total=0;for(const r of rows){const m=minutes(r);if(m==null)return null;total+=m+(/另留 10 分钟/.test(r)?10:0);}return total;}
 async function clickByText(locator,text){await locator.filter({hasText:text}).first().click();}
 
+
+// ---- 0.8 fix round fixtures (shapes copied from live 2026-12-10 legs) ----
+const at=(spot,dx)=>{const [x,y]=String(spot.location).split(',').map(Number);return `${(x+dx).toFixed(6)},${y.toFixed(6)}`;};
+// 丹霞山-like direct rail: AMap's route is 1750 s longer than its legs (the wait before the train).
+const directRailLeg=spot=>({spot,straightKm:216,fastest:'transit',fastSeconds:9800,fits:true,drive:{seconds:12000,bufferSeconds:0,rawSeconds:12000,tolls:90,km:260,path:[]},
+  transit:{seconds:9800,bufferSeconds:1800,via:'direct',reference:true,rail:true,strategy:'8',station:null,railSeconds:null,railLeg:null,accessSeconds:null,toStationLegs:[],transferSeconds:null,transferPath:[],directSeconds:null,slow:false,trains:['G1156'],fare:150,
+    routes:[{id:'0',duration:8000,legs:[{mode:'步行',name:'步行接驳',duration:400},{mode:'地铁',name:'地铁2号线',from:'公园前',to:'广州南',duration:600},{mode:'铁路',name:'G1156',from:'广州南',to:'韶关',duration:3300,seats:[{name:'二等座',price:150}]},{mode:'出租车',name:'出租车接驳',from:'韶关站',to:'景区',duration:1950}]}]}});
+const directRailBack={transit:{seconds:9900,bufferSeconds:1800,transferSeconds:0,reference:true,rail:true,routes:[{duration:8100,legs:[{mode:'出租车',name:'出租车接驳',duration:1900},{mode:'铁路',name:'G1157',from:'韶关',to:'广州南',duration:3300,seats:[]},{mode:'地铁',name:'地铁2号线',from:'广州南',to:'公园前',duration:600},{mode:'步行',name:'步行接驳',duration:400}]}]},drive:{seconds:12000,bufferSeconds:0,tolls:90}};
+// 普宁寺-like station route: G153 to 承德南, then 3620 s of bus to the hinted station; AMap's own wait is 2002 s.
+const stationAfterLeg=spot=>({spot,straightKm:179,fastest:'transit',fastSeconds:13920,fits:true,drive:{seconds:16000,bufferSeconds:0,rawSeconds:16000,tolls:80,km:230,path:[]},
+  transit:{seconds:13920,bufferSeconds:1800,via:'station',reference:true,rail:true,strategy:'8',station:{name:'承德站',location:at(spot,0.05),citycode:'0314',adcode:'130802'},railSeconds:10620,
+    railLeg:{name:'G153',from:'北京朝阳',to:'承德南',seconds:2940,seats:[{name:'二等座',price:73}]},accessSeconds:2058,afterSeconds:3620,toStationLegs:[],transferSeconds:1500,transferPath:[],directSeconds:null,slow:false,trains:['G153'],fare:73,routes:[{id:'0',duration:10620,legs:[]}]}});
+const stationAfterBack={transit:{seconds:12300,bufferSeconds:1800,transferSeconds:1500,reference:true,rail:true,routes:[{duration:9000,legs:[{mode:'公交',name:'67路',from:'承德站',to:'承德南',duration:3000},{mode:'铁路',name:'G154',from:'承德南',to:'北京朝阳',duration:2940,seats:[]},{mode:'地铁',name:'地铁14号线',duration:1000}]}]},drive:{seconds:16000,bufferSeconds:0,tolls:80}};
+// A drive card whose (unused) return by train must not be listed.
+const driveLeg=spot=>({spot,straightKm:120,fastest:'drive',fastSeconds:7000,fits:true,drive:{seconds:7000,bufferSeconds:0,rawSeconds:7000,tolls:60,km:150,path:[]},
+  transit:{seconds:12000,bufferSeconds:1800,via:'direct',reference:true,rail:true,strategy:'8',station:null,slow:false,trains:['G8888'],fare:50,routes:[{id:'0',duration:10200,legs:[{mode:'铁路',name:'G8888',duration:6000,seats:[]}]}]}});
+const driveBack={transit:{seconds:9000,bufferSeconds:1800,transferSeconds:0,rail:true,routes:[{duration:7200,legs:[{mode:'铁路',name:'G9999',from:'甲',to:'乙',duration:3600,seats:[]}]}]},drive:{seconds:7100,bufferSeconds:0,tolls:60}};
+// 罗浮山-like slow G-train route (net 166 min vs 80 by car) and 三苏祠-like stale slow flag (net 105 vs 68).
+const slowRailLeg=spot=>({spot,straightKm:83,fastest:'drive',fastSeconds:4802,fits:true,drive:{seconds:4802,bufferSeconds:0,rawSeconds:4802,tolls:40,km:100,path:[]},
+  transit:{seconds:11790,bufferSeconds:1800,via:'station',reference:true,rail:true,strategy:'8',station:{name:'惠州北站',location:at(spot,0.05),citycode:'0752',adcode:'441302'},railSeconds:6660,
+    railLeg:{name:'G3078',from:'广州东',to:'惠州北',seconds:3060,seats:[]},accessSeconds:1574,afterSeconds:0,toStationLegs:[],transferSeconds:3330,transferPath:[],directSeconds:null,slow:true,trains:['G3078'],fare:40,routes:[{id:'0',duration:6660,legs:[]}]}});
+const staleSlowLeg=spot=>({spot,straightKm:72,fastest:'drive',fastSeconds:4082,fits:true,drive:{seconds:4082,bufferSeconds:0,rawSeconds:4082,tolls:30,km:81,path:[]},
+  transit:{seconds:8100,bufferSeconds:1800,via:'direct',reference:true,rail:true,strategy:'8',station:null,slow:true,trains:['C5659'],fare:40,routes:[{id:'0',duration:6300,legs:[{mode:'步行',name:'步行接驳',duration:300},{mode:'铁路',name:'C5659',from:'成都东',to:'眉山东',duration:2700,seats:[]},{mode:'出租车',name:'出租车接驳',duration:1500}]}]}});
+async function waitDone(page){await page.waitForSelector('#ask-log > p.done, #ask-log > p.error, #ask-log > p.warning',{state:'attached',timeout:40000});await sleep(400);}
+async function openHow(page,key){
+  await page.evaluate(key=>{const card=[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key===key);card?.closest('details.over-group')?.setAttribute('open','');},key);
+  await page.locator(`#results .spot-card[data-key="${key}"] details.how > summary`).click();
+  await page.waitForFunction(key=>!![...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key===key)?.querySelector('.return-slot .how-title, .return-slot .warning'),key,{timeout:10000}).catch(()=>{});
+}
+// Rows of the return part and its headline time.
+const returnCheck=(page,key)=>page.evaluate(key=>{const card=[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key===key),slot=card?.querySelector('.return-slot');
+  return {text:slot?.innerText.replace(/\s+/g,' ')||'',head:slot?.querySelector('.how-title + p')?.textContent||'',rows:[...(slot?.querySelectorAll('.journey > .leg')||[])].map(r=>r.innerText.replace(/\s+/g,' '))};},key);
+// A pin is really visible when its centre is inside the map and nothing covers it. On compact layouts with the form
+// open the map is a strip above or beside the form; there a small floating map button over a label is tolerated (a
+// known limit of the frame margins), a panel or the edge of the map is not.
+const pinsVisible=page=>page.evaluate(q=>{const map=document.querySelector('#map-sdk')?.getBoundingClientRect();if(!map)return {pins:0,bad:[]};
+  const compact=matchMedia(q).matches,pins=[...document.querySelectorAll('#map-sdk .pin')].filter(p=>!p.classList.contains('dim')&&!p.classList.contains('collapsed'));
+  const bad=pins.filter(p=>{const r=p.getBoundingClientRect(),x=(r.left+r.right)/2,y=(r.top+r.bottom)/2;if(x<map.left||x>map.right||y<map.top||y>map.bottom||x<0||y<0||x>innerWidth||y>innerHeight)return true;
+    const h=document.elementFromPoint(x,y);if(h&&(h===p||p.contains(h)))return false;return !(compact&&h?.closest('.map-toolbar,#open-results,.map-legend,#about-data'));}).map(p=>p.innerText.replace(/\s+/g,' '));
+  return {pins:pins.length,bad};},COMPACT_MQ);
+const isCompactPage=page=>page.evaluate(q=>matchMedia(q).matches,COMPACT_MQ);
+
 let shared;const failures=[],passes=[];
 function check(size,flow,name,ok,seen){(ok?passes:failures).push({size:size.name,flow,check:name,seen:ok?undefined:seen});}
 
 const FLOWS={
   // s6: Beijing, classic+town → food first, prefer rail, 3 hours, two rounds.
   async main(size){
-    const run=await open(size,'s6'),{page,calls}=run,c=(n,ok,seen)=>check(size,'main',n,ok,seen);
+    // Weather for every place (the server now asks for all of them); one long "not yet forecast" line must wrap, not be cut.
+    const longWeather=(b,n,fb)=>{if(n)return undefined;const days=[{date:'2026-12-20',day:'大雪',night:'小雪',high:'-1',low:'-10'},{date:'2026-12-21',day:'大雪',night:'小雪',high:'-1',low:'-10'}];
+      return {...fb.json,weather:b.places.map((p,i)=>i===0?{name:p.name,days,outside:true,departure:'2026-12-26'}:{name:p.name,days:[{date:'2026-12-12',day:'大雪',night:'小雪',high:'0',low:'-8'},{date:'2026-12-13',day:'中雪',night:'小雪',high:'0',low:'-9'}],partial:true})};};
+    const run=await open(size,'s6',{handlers:{finish:longWeather}}),{page,calls}=run,c=(n,ok,seen)=>check(size,'main',n,ok,seen);
     try{
       await chooseCity(page);
       await page.locator('.style-card[data-style="food"]').click();
@@ -68,6 +113,10 @@ const FLOWS={
       c('a 没有“约 9小时8分 公共交通”这类大字',!r1.cards.some(x=>/9小时8分|8小时38分/.test(x.headline)||/约 \S+ 公共交通$/.test(x.headline)),r1.cards.map(x=>x.headline).join(' | '));
       c('a 组标题和总结不出现“反差强”',![...r1.titles,r1.summary].some(t=>t.includes('反差强')),[...r1.titles,r1.summary].join(' | '));
       c('b 超时组默认折叠',r1.hasOver&&r1.overOpen===false,`hasOver=${r1.hasOver} open=${r1.overOpen}`);
+      const cut=await page.evaluate(()=>[...document.querySelectorAll('#results .weather')].filter(e=>e.offsetParent&&e.scrollWidth>e.clientWidth+1).map(e=>e.textContent.slice(0,40)));
+      c('b 天气整行显示，不被省略号截断',!cut.length,cut.join(' | '));
+      const noWeather=await page.evaluate(()=>[...document.querySelectorAll('#results .spot-card:not(.rejected)')].filter(c=>c.querySelector('.headline strong')&&!c.querySelector('.weather')).map(c=>c.dataset.key));
+      c('b 每张查到时间的卡片都有天气行',!noWeather.length,noWeather.join(','));
       // g: an open "怎么去" survives "喜欢这类".
       const first=page.locator('#results .spot-card[data-key="杨柳青古镇"]');
       await first.locator('details.how > summary').click();
@@ -129,7 +178,16 @@ const FLOWS={
       const stuck=st.saved.flatMap(s=>s.rounds.flatMap(r=>r.spots.filter(x=>x.status==='pending'||x.status==='active').map(x=>x.spot.name)));
       c('h 保存的会话没有 pending/active',st.saved.length===1&&!stuck.length,`saved=${st.saved.length} stuck=${stuck}`);
       c('h 429 之后不再发 /api/leg',t429>0&&calls.leg.length===3,`leg calls=${calls.leg.length}`);
-      c('h 提示有几个没来得及查',/没来得及查/.test(st.log),st.log);
+      c('h 提示有几个没来得及查，并指向卡片上的“重新查”',/没来得及查/.test(st.log)&&/重新查/.test(st.log),st.log);
+      // h2: a place skipped by the rate limit can be checked again from its card.
+      const failKey=await page.evaluate(()=>[...document.querySelectorAll('#results .spot-card')].find(c=>c.querySelector('[data-act="retry"]'))?.dataset.key);
+      if(failKey){
+        const before=calls.leg.length;
+        await page.evaluate(k=>{const card=[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key===k);card.closest('details.over-group')?.setAttribute('open','');},failKey);
+        await page.locator(`#results .spot-card[data-key="${failKey}"] [data-act="retry"]`).click();
+        const ok=await page.waitForFunction(k=>!![...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key===k)?.querySelector('.headline strong'),failKey,{timeout:8000}).then(()=>true,()=>false);
+        c('h 点“重新查”只为这一个地方再查一次，查到后显示时间',ok&&calls.leg.length===before+1,`leg calls ${before}→${calls.leg.length}`);
+      }else c('h 没来得及查的卡片上有“重新查”',false,'没有 [data-act=retry]');
       // i: Yangliuqing now goes by rail (both ways over 3 hours) and sits in the folded group.
       await page.locator('#results details.over-group > summary').click();
       await page.locator('#results .spot-card[data-key="杨柳青古镇"] details.how > summary').click();
@@ -162,8 +220,17 @@ const FLOWS={
     const run=await open(size,'direct'),{page}=run,c=(n,ok,seen)=>check(size,'direct',n,ok,seen);
     try{
       await chooseCity(page);
+      // s (audit: results under the fold on every size): scrolled to the bottom, open, type; the first result must be in view.
+      await page.evaluate(()=>{const pl=document.querySelector('#planner');pl.scrollTop=pl.scrollHeight;});
       await page.locator('#direct > summary').click();
+      await page.locator('#direct-input').click();
       await page.locator('#direct-input').fill(loadScenario('direct').search.q);
+      await page.waitForSelector('#direct-results button',{timeout:8000});await sleep(700);
+      const vis=await page.evaluate(()=>{const b=document.querySelector('#direct-results button'),r=b.getBoundingClientRect(),pl=document.querySelector('#planner').getBoundingClientRect();
+        const inView=r.top>=Math.max(0,pl.top)-1&&r.bottom<=Math.min(innerHeight,pl.bottom)+1&&r.left>=-1&&r.right<=innerWidth+1,h=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);
+        return {inView,hit:!!h&&(h===b||b.contains(h)),rect:[Math.round(r.top),Math.round(r.bottom)],planner:[Math.round(pl.top),Math.round(pl.bottom)],overflow:document.documentElement.scrollWidth-innerWidth};});
+      c('s 搜索结果第一个完整出现在可视区域',vis.inView&&vis.hit,JSON.stringify(vis));
+      c('s 页面没有横向滚动',vis.overflow<=0,JSON.stringify(vis));
       await page.locator('#direct-results button').first().click();
       await page.waitForSelector('#results .spot-card .spot-actions',{timeout:15000});
       const st=await page.evaluate(()=>({meta:document.querySelector('#result-meta').textContent,summary:document.querySelectorAll('#results .summary-line').length,
@@ -188,6 +255,167 @@ const FLOWS={
       const st=await page.evaluate(()=>({rows:document.querySelectorAll('#saved-list .saved-row').length,count:document.querySelector('#saved-count').textContent}));
       c('j 查询中点“喜欢”后刷新，“查过的”里没有没查完的会话',busy&&st.rows===0&&st.count==='0',`clicked while busy=${busy} rows=${st.rows}`);
       check(size,'midway','无页面报错',!run.errors.length,run.errors.join(' | '));
+    }finally{await run.close();}
+  },
+
+  // k (audit P0 #0 leftover): closing the results while a round runs must leave them reachable once it ends.
+  async busyclose(size){
+    const run=await open(size,'s6',{legDelay:900}),{page}=run,c=(n,ok,seen)=>check(size,'busyclose',n,ok,seen);
+    try{
+      await chooseCity(page);await page.locator('#ask-send').click();
+      await page.waitForSelector('#results .spot-card',{timeout:15000});await sleep(200);
+      await page.locator('#close-results').click();
+      await waitDone(page);
+      const st=await page.evaluate(()=>{const sec=document.querySelector('#result-section'),r=sec.getBoundingClientRect(),shown=!sec.hidden&&getComputedStyle(sec).display!=='none'&&r.width>0&&r.height>0;
+        const btn=document.querySelector('#open-results'),b=btn.getBoundingClientRect(),h=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);return {shown,btn:!btn.hidden&&b.width>0,hit:!!h&&(h===btn||btn.contains(h))};});
+      c('k 查询中收起结果，查完不会自己弹出来',!st.shown,JSON.stringify(st));
+      c('k 查询中收起结果，查完“返回上次结果”可见可点',st.btn&&st.hit,JSON.stringify(st));
+      await page.locator('#open-results').click();
+      await page.waitForFunction(()=>{const sec=document.querySelector('#result-section'),r=sec.getBoundingClientRect();return !sec.hidden&&getComputedStyle(sec).display!=='none'&&r.height>0&&document.querySelectorAll('#results .spot-card').length>=4;},null,{timeout:5000}).then(()=>c('k 点“返回上次结果”看到这一轮的卡片',true),()=>c('k 点“返回上次结果”看到这一轮的卡片',false,'没有显示结果'));
+      // A direct lookup after closing the results shows its own result.
+      await page.locator('#close-results').click();
+      await page.locator('#direct > summary').click();await page.locator('#direct-input').fill(loadScenario('direct').search.q);
+      await page.locator('#direct-results button').first().click();
+      await page.waitForFunction(()=>{const sec=document.querySelector('#result-section'),r=sec.getBoundingClientRect();return !sec.hidden&&getComputedStyle(sec).display!=='none'&&r.height>0&&!!document.querySelector('#results .spot-card .spot-actions');},null,{timeout:12000}).then(()=>c('k 收起后直接查，结果面板会出来',true),()=>c('k 收起后直接查，结果面板会出来',false,'面板没出来'));
+      check(size,'busyclose','无页面报错',!run.errors.length,run.errors.join(' | '));
+    }finally{await run.close();}
+  },
+  // i (outbound and return rows add up): a direct rail card, a station card with a bus after the train, a drive card.
+  async rows(size){
+    const run=await open(size,'s6',{handlers:{
+      leg:(b)=>b.spot.name==='杨柳青古镇'?{leg:directRailLeg(b.spot)}:b.spot.name==='清西陵'?{leg:stationAfterLeg(b.spot)}:b.spot.name==='正定古城'?{leg:driveLeg(b.spot)}:undefined,
+      ret:(b)=>b.spot.name==='杨柳青古镇'?{back:directRailBack}:b.spot.name==='清西陵'?{back:stationAfterBack}:b.spot.name==='正定古城'?{back:driveBack}:undefined}}),{page}=run,c=(n,ok,seen)=>check(size,'rows',n,ok,seen);
+    try{
+      await chooseCity(page);await page.locator('[data-group="hours"] button[data-v="4"]').click();
+      await page.locator('#ask-send').click();await waitDone(page);
+      for(const key of ['杨柳青古镇','清西陵']){
+        await openHow(page,key);
+        const o=await outboundCheck(page,key),sum=sumRows(o.rows),card=minutes(o.card);
+        c(`i ${key} 去程各行之和等于卡片时长`,sum!=null&&card!=null&&Math.abs(sum-card)<=1,`card=${o.card} sum=${sum} rows=${o.rows.join(' / ')}`);
+        const k=o.rows.findIndex(r=>/候车/.test(r)),train=o.rows.findIndex(r=>/G1156|G153/.test(r));
+        c(`i ${key} 有“候车”一行，紧挨在车次前`,k>=0&&train===k+1,o.rows.join(' / '));
+        const ret=await returnCheck(page,key),rs=sumRows(ret.rows),head=minutes(ret.head);
+        c(`i ${key} 返程各行之和等于返程时长`,rs!=null&&head!=null&&Math.abs(rs-head)<=1,`head=${ret.head} sum=${rs} rows=${ret.rows.join(' / ')}`);
+      }
+      const st=await outboundCheck(page,'清西陵');
+      // AMap's wait is 2002 s; rows round together, so it reads 33 or 34 minutes (was 1小时34分 with the bus folded in).
+      c('i 下车后的公交单列一行，候车按实际约 33 分钟',st.rows.some(r=>/承德南/.test(r)&&/承德站/.test(r)&&/1小时0分|60分/.test(r))&&st.rows.some(r=>/候车/.test(r)&&/约 3[34]分/.test(r)),st.rows.join(' / '));
+      await openHow(page,'正定古城');
+      const d=await returnCheck(page,'正定古城');
+      c('i 自驾卡的返程只写自驾，不列火车',/自驾 约/.test(d.text)&&!/G9999|高铁|火车/.test(d.text)&&!d.rows.length,d.text);
+      check(size,'rows','无页面报错',!run.errors.length,run.errors.join(' | '));
+    }finally{await run.close();}
+  },
+  // l: prefer rail with a G-train route that is far slower than the car, and a stored slow flag that is not slow.
+  async slowrail(size){
+    const run=await open(size,'s6',{handlers:{leg:(b)=>b.spot.name==='杨柳青古镇'?{leg:slowRailLeg(b.spot)}:b.spot.name==='清西陵'?{leg:staleSlowLeg(b.spot)}:undefined}}),{page}=run,c=(n,ok,seen)=>check(size,'slowrail',n,ok,seen);
+    try{
+      await chooseCity(page);await page.locator('[data-group="mode"] button[data-v="rail"]').click();
+      await page.locator('#ask-send').click();await waitDone(page);
+      const card=k=>page.evaluate(k=>{const el=[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key===k);return {headline:el?.querySelector('.headline')?.innerText.replace(/\s+/g,' ')||'',modes:el?.querySelector('.modes')?.innerText.replace(/\s+/g,' ')||''};},k);
+      const a=await card('杨柳青古镇');
+      c('l 高铁比自驾慢太多时卡片写明原因',/高铁\+打车 约 3小时17分，比自驾慢太多/.test(a.modes)&&/自驾 约 1小时20分/.test(a.modes),JSON.stringify(a));
+      await openHow(page,'杨柳青古镇');
+      const how=await page.locator('#results .spot-card[data-key="杨柳青古镇"] .how-compare').innerText();
+      c('l “怎么去”不把 G 字头列车叫慢车',!/慢车/.test(how)&&/G3078/.test(how),how);
+      const b=await card('清西陵');
+      c('l 三苏祠这类 1.5 倍的高铁仍按高铁显示',/约 2小时15分/.test(b.headline)&&/高铁/.test(b.headline),JSON.stringify(b));
+      check(size,'slowrail','无页面报错',!run.errors.length,run.errors.join(' | '));
+    }finally{await run.close();}
+  },
+  // m: a very slow route (涠洲岛, saved as suspect 'ferry') shows AMap's time as a reference and never claims a boat.
+  async slowroute(size){
+    const run=await open(size,'s2'),{page}=run,c=(n,ok,seen)=>check(size,'slowroute',n,ok,seen);
+    try{
+      await chooseCity(page,'广州');await page.locator('#ask-send').click();await waitDone(page);
+      await openHow(page,'涠洲岛');
+      const t=await page.evaluate(()=>{const el=[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key==='涠洲岛');return {card:el?.innerText.replace(/\s+/g,' ')||'',big:el?.querySelector('.headline strong')?.textContent||'',how:el?.querySelector('.how-body')?.innerText.replace(/\s+/g,' ')||''};});
+      c('m 很慢的路线写“仅供参考”，不断言要坐船',/仅供参考/.test(t.card)&&!/最后一段要坐船|没算进时间圈/.test(t.card),t.card.slice(0,240));
+      c('m 卡片大字时长和“怎么去”一致',!!t.big&&t.how.includes(t.big.replace(/^约 /,'')),`big=${t.big} how=${t.how.slice(0,160)}`);
+      check(size,'slowroute','无页面报错',!run.errors.length,run.errors.join(' | '));
+    }finally{await run.close();}
+  },
+  // n: waiting texts match what happens; the next round shows "准备中" on every layout.
+  async waiting(size){
+    const run=await open(size,'s6',{handlers:{plan:async(b,n)=>{if(n===1)await sleep(2500);},finish:async(b,n)=>{if(n===0)await sleep(1800);}}}),{page}=run,c=(n,ok,seen)=>check(size,'waiting',n,ok,seen);
+    try{
+      await chooseCity(page);
+      const hint=await page.textContent('#ask-hint');c('n 提示不承诺“约 5 秒”',hint==='约 10 秒列出地方，半分钟内查完时间',hint);
+      await page.locator('#ask-send').click();
+      await page.waitForFunction(()=>/正在写总结、查天气/.test(document.querySelector('.summary-line')?.textContent||''),null,{timeout:20000});
+      const st=await page.evaluate(()=>({head:document.querySelector('#ask-log .ap-head strong')?.textContent||'',button:document.querySelector('#ask-send')?.textContent||''}));
+      c('n 写总结这一步标题和按钮都换掉',st.head==='查天气、写总结…'&&st.button==='正在写总结…',JSON.stringify(st));
+      await waitRound(page,1);
+      await page.locator('#next-round .primary-chip').click();await sleep(500);
+      const r2=await page.evaluate(()=>({meta:document.querySelector('#result-meta')?.textContent||'',stale:document.querySelector('#results')?.classList.contains('stale')}));
+      const compact=await isCompactPage(page);
+      c('n 第 2 轮开始后马上显示“第 2 轮 · 准备中”',r2.meta.includes('第 2 轮 · 准备中'),r2.meta);
+      if(!compact)c('n 桌面上旧卡片变淡',r2.stale===true,JSON.stringify(r2));
+      await waitRound(page,2);
+      check(size,'waiting','无页面报错',!run.errors.length,run.errors.join(' | '));
+    }finally{await run.close();}
+  },
+  // o: "不想去" on another card keeps the selected place; closing the results frames every place again.
+  async reframe(size){
+    if(!withMap)return;
+    const run=await open(size,'s6'),{page}=run,c=(n,ok,seen)=>check(size,'reframe',n,ok,seen);
+    try{
+      await chooseCity(page);await page.locator('[data-group="hours"] button[data-v="5"]').click();await page.locator('#ask-send').click();await waitDone(page);
+      const keys=await page.$$eval('#results .spot-card:not(.rejected)',x=>x.filter(c=>c.offsetParent).map(c=>c.dataset.key));
+      await page.locator(`#results .spot-card[data-key="${keys[0]}"] .spot-pick`).click();await sleep(800);
+      await page.locator(`#results .spot-card[data-key="${keys[1]}"] [data-act="reject"]`).click();await sleep(800);
+      const sel=await page.evaluate(k=>({active:[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key===k)?.classList.contains('active'),seeAll:!document.querySelector('#see-all')?.hidden}),keys[0]);
+      c('o 对别的卡点“不想去”，已选中的地方保持选中',sel.active===true&&sel.seeAll,JSON.stringify(sel));
+      await page.locator('#close-results').click();await sleep(1800);
+      const v=await pinsVisible(page);
+      c('o 收起结果后，上限内的地点都在地图可见区',v.pins>=3&&!v.bad.length,`pins=${v.pins} 不可见：${v.bad.join('；')}`);
+      check(size,'reframe','无页面报错',!run.errors.length,run.errors.join(' | '));
+    }finally{await run.close();}
+  },
+  // p: when no place got a usable time, no summary request is sent and the line says so.
+  async empty(size){
+    const run=await open(size,'s6',{handlers:{leg:()=>({status:404,json:{error:{code:'NO_ROUTE',message:'高德没有查到可用的路线。'}}})}}),{page,calls}=run,c=(n,ok,seen)=>check(size,'empty',n,ok,seen);
+    try{
+      await chooseCity(page);await page.locator('#ask-send').click();await waitDone(page);
+      const line=await page.textContent('#results .summary-line');
+      c('p 一个时间都没查到时不发总结请求',calls.finish.length===0,`finish calls=${calls.finish.length}`);
+      c('p 总结如实说没查到',/没查到可用的单程时间/.test(line)&&!/排好了/.test(line),line);
+      check(size,'empty','无页面报错',!run.errors.length,run.errors.join(' | '));
+    }finally{await run.close();}
+  },
+  // q: buttons in the results during a running request.
+  async finishguard(size){
+    const run=await open(size,'s6',{handlers:{finish:async()=>{await sleep(2500);}}}),{page}=run,c=(n,ok,seen)=>check(size,'finishguard',n,ok,seen);
+    try{
+      await chooseCity(page);await page.locator('#ask-send').click();
+      await page.waitForFunction(()=>/正在写总结、查天气/.test(document.querySelector('.summary-line')?.textContent||''),null,{timeout:20000});
+      // The fixture summary names 杨柳青古镇; it is turned down before the summary comes back.
+      await page.evaluate(()=>{const card=[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key==='杨柳青古镇');card?.closest('details.over-group')?.setAttribute('open','');card?.querySelector('[data-act="reject"]')?.click();});
+      await waitRound(page,1);await sleep(300);
+      const line=await page.textContent('#results .summary-line');
+      c('q 总结不点名刚点了“不想去”的地方',!line.includes('杨柳青古镇'),line);
+      // A new search: the old cards stay on a desktop screen until the plan is back; touching them must not break.
+      const run2plan=page.waitForRequest(r=>r.url().includes('/api/ask/plan'));
+      await page.locator('#ask-form').evaluate(f=>f.requestSubmit());await run2plan.catch(()=>{});
+      await page.evaluate(()=>{for(const b of document.querySelectorAll('#results .spot-card [data-act="like"]'))b.click();const d=document.querySelector('#results .spot-card details.how');if(d)d.open=true;});
+      await sleep(600);
+      check(size,'finishguard','新查询开始后点旧卡片不报错',!run.errors.length,run.errors.join(' | '));
+      await waitRound(page,1);
+    }finally{await run.close();}
+  },
+  // r: "放宽" is offered only after the summary is back, so the summary cannot overwrite it.
+  async relaxwait(size){
+    const run=await open(size,'s6',{handlers:{plan:(b,n)=>undefined,finish:async(b,n)=>{if(n===1)await sleep(2500);}}}),{page}=run,c=(n,ok,seen)=>check(size,'relaxwait',n,ok,seen);
+    try{
+      await chooseCity(page);await page.locator('#ask-send').click();await waitRound(page,1);
+      await page.locator('#next-round .primary-chip').click();
+      await page.waitForFunction(()=>/正在写总结、查天气/.test(document.querySelector('.summary-line')?.textContent||''),null,{timeout:20000});
+      const during=await page.locator('#results .no-fit-actions button').count();
+      c('r 写总结期间不出“放宽”按钮',during===0,`buttons=${during}`);
+      await waitRound(page,2);
+      const after=await page.locator('#results .no-fit-actions button').allTextContents();
+      c('r 总结回来后出“单程放宽到”',after.some(t=>t.startsWith('单程放宽到')),after.join(' | '));
+      check(size,'relaxwait','无页面报错',!run.errors.length,run.errors.join(' | '));
     }finally{await run.close();}
   },
 };

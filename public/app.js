@@ -1,5 +1,5 @@
 import {InteractiveMap} from './map.js?v=0.8.0';
-import {duration,fitsWithin,netSeconds,contrast,pickMode} from './format.js?v=0.8.0';
+import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.8.0';
 import {examplesFor} from './examples.js?v=0.8.0';
 const $=s=>document.querySelector(s);
 // Compact layout, shared with style.css (contract C1): phones, portrait tablets up to 899px and short landscape screens.
@@ -53,7 +53,7 @@ function normalizeSession(s){
   s.prefs={...p,styles:styles.length?styles:['classic'],days,hours:Number(p.hours)||DAY_HOURS[days],mode:MODE_LABEL[p.mode]?p.mode:'any',note:p.note||''};
   s.liked=Array.isArray(s.liked)?s.liked:[];s.rejected=Array.isArray(s.rejected)?s.rejected:[];
   for(const r of s.rounds){if(r.summary==null)r.summary='';if(!Array.isArray(r.directions))r.directions=[];if(!Array.isArray(r.weather))r.weather=[];if(!Array.isArray(r.spots))r.spots=[];
-    for(const x of r.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error='上次没查完';}}
+    for(const x of r.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error='上次没查完，可以点“重新查”';}}
   return s;
 }
 function readSessions(){try{const v=JSON.parse(localStorage.getItem(STORE)||'[]');return Array.isArray(v)?v.filter(s=>s&&s.id&&Array.isArray(s.rounds)&&s.origin?.name).map(normalizeSession):[];}catch{return [];}}
@@ -86,7 +86,7 @@ function refreshSaved(){const list=readSessions();$('#saved-count').textContent=
 function updateAskOrigin(){
   const o=state.origin;$('#origin-chosen').hidden=!o;$('#origin-pick').hidden=!!o;$('#step-origin').classList.toggle('done',!!o);
   if(o){$('#origin-chosen-name').textContent=o.name;$('#origin-chosen-addr').textContent=o.address&&o.address!==o.name?o.address:'';$('#origin-alert').hidden=true;$('#ask-origin-results').replaceChildren();}
-  $('#ask-send').disabled=!o||state.busy;$('#ask-hint').textContent=o?'第一个景点约 5 秒出现，全部约半分钟':'先在上面选好出发地';$('#ask-hint').classList.toggle('ready',!!o);
+  $('#ask-send').disabled=!o||state.busy;$('#ask-hint').textContent=o?'约 10 秒列出地方，半分钟内查完时间':'先在上面选好出发地';$('#ask-hint').classList.toggle('ready',!!o);
 }
 function originAlert(text){const box=$('#origin-alert');box.hidden=false;box.replaceChildren(icon('circle-alert'),node('span',{},text));}
 async function setOrigin(p){
@@ -102,11 +102,12 @@ $('#ask-locate').addEventListener('click',()=>{
   navigator.geolocation.getCurrentPosition(async pos=>{try{const r=await api('/api/location',{location:`${pos.coords.longitude.toFixed(6)},${pos.coords.latitude.toFixed(6)}`,gps:true});await setOrigin({...r.point,name:shortPlace(r.point.name),address:'你的当前位置 · '+r.point.name});}catch(e){originAlert(e.message);}finally{locateBusy(false);}},
     e=>{locateBusy(false);originAlert(e.code===1?'没有拿到位置权限。直接在上面的输入框搜地点，或点下面的常用城市就行。':'暂时定不到位置。直接在上面的输入框搜地点，或点下面的常用城市就行。');$('#ask-origin-input').focus();},{timeout:12000,maximumAge:300000,enableHighAccuracy:false});
 });
-function searchBox(input,out,onPick,seqKey){
+// onShow runs whenever the result list changes (the destination box uses it to stay in view).
+function searchBox(input,out,onPick,seqKey,onShow=()=>{}){
   let timer;
-  const run=async()=>{const q=input.value.trim();if(q.length<2){out.replaceChildren();return;}const seq=++state.searchSeq[seqKey];out.replaceChildren(node('p',{class:'origin-searching'},icon('loader-circle'),'正在搜索…'));
-    try{const r=await api('/api/places?q='+encodeURIComponent(q));if(seq!==state.searchSeq[seqKey])return;out.replaceChildren(...(r.points.length?r.points.slice(0,6).map(p=>node('button',{type:'button',role:'option',onclick:()=>{out.replaceChildren();onPick(p);}},icon('map-pin'),node('span',{},p.name,node('small',{},p.address)))):[node('p',{class:'origin-searching'},'没找到，换个说法试试，比如加上城市名。')]));}
-    catch(e){if(seq===state.searchSeq[seqKey])out.replaceChildren(node('p',{class:'origin-searching error'},e.message));}};
+  const run=async()=>{const q=input.value.trim();if(q.length<2){out.replaceChildren();return;}const seq=++state.searchSeq[seqKey];out.replaceChildren(node('p',{class:'origin-searching'},icon('loader-circle'),'正在搜索…'));onShow();
+    try{const r=await api('/api/places?q='+encodeURIComponent(q));if(seq!==state.searchSeq[seqKey])return;out.replaceChildren(...(r.points.length?r.points.slice(0,6).map(p=>node('button',{type:'button',role:'option',onclick:()=>{out.replaceChildren();onPick(p);}},icon('map-pin'),node('span',{},p.name,node('small',{},p.address)))):[node('p',{class:'origin-searching'},'没找到，换个说法试试，比如加上城市名。')]));onShow();}
+    catch(e){if(seq===state.searchSeq[seqKey]){out.replaceChildren(node('p',{class:'origin-searching error'},e.message));onShow();}}};
   const later=()=>{clearTimeout(timer);timer=setTimeout(run,350);};
   // Pinyin input fires input events for every keystroke of an unfinished word; search once the word is chosen.
   input.addEventListener('input',e=>{if(e.isComposing)return;later();});
@@ -183,11 +184,11 @@ function renderProgress(){
 }
 function startProgress(){clearInterval(progress.timer);Object.assign(progress,{start:Date.now(),step:0,headline:'',final:null,note:''});progress.timer=setInterval(renderProgress,1000);renderProgress();}
 function endProgress(text,kind){clearInterval(progress.timer);progress.final={text,kind};renderProgress();announce(text);}
-function busyButton(){const text=progress.step===0?'AI 正在挑地方…':'正在查路线…',b=$('#ask-send');if(b.textContent!==text)b.replaceChildren(node('span',{},text),icon('loader-circle'));}
+function busyButton(){const text=progress.step===0?'AI 正在挑地方…':progress.step===1?'正在查路线…':'正在写总结…',b=$('#ask-send');if(b.textContent!==text)b.replaceChildren(node('span',{},text),icon('loader-circle'));}
 function setBusy(on){
   state.busy=on;$('#ask-form').classList.toggle('busy',on);$('#ask-send').disabled=on||!state.origin;
   if(on)busyButton();else $('#ask-send').replaceChildren(node('span',{},state.session?.rounds.length?'按新条件重新找':'找找能去哪'),icon('arrow-right'));
-  document.querySelectorAll('#next-round button,#next-round input').forEach(b=>b.disabled=on);
+  document.querySelectorAll('#next-round button,#next-round input,#results [data-act="retry"]').forEach(b=>b.disabled=on);
 }
 
 // ---------- rounds ----------
@@ -221,13 +222,14 @@ async function runRound({direction='',label=''}){
   const s=state.session;if(!s||state.busy)return;
   progress.step=0;setBusy(true);startProgress();announce('开始找地方：AI 先挑，再用高德逐个查单程时间。');
   const last=lastRound(s),number=s.rounds.length+1;
-  $('#result-section').scrollTop=0;$('#results').scrollTop=0;
-  // On a phone the next round would otherwise wait out of sight: show the progress where the cards were.
+  // On a phone the next round would otherwise wait out of sight: show the progress where the cards were. On a wide
+  // screen the last cards stay readable but faded until the new ones arrive (renderSession clears it).
+  if($('#results').children.length)$('#result-meta').textContent=`第 ${number} 轮 · 准备中`;
   if(last&&isCompact()){
+    $('#result-section').scrollTop=0;$('#results').scrollTop=0;
     progress.note=`正在按「${label||direction||'当前条件'}」挑下一批…`;
     $('#results').replaceChildren(node('div',{class:'round-progress'},progressNode(false),node('p',{},progress.note)));
-    $('#result-meta').textContent=`第 ${number} 轮 · 准备中`;
-  }
+  }else $('#results').classList.add('stale');
   let round=null;
   try{
     const all=s.rounds.flatMap(r=>r.spots);
@@ -236,8 +238,8 @@ async function runRound({direction='',label=''}){
     s.input=plan.input;
     round={number,direction,label,profile:plan.profile??plan.round?.profile??'',checked:plan.checked||null,queriedAt:new Date().toISOString(),spots:plan.spots.map(x=>({...x,status:'pending',leg:null})),summary:null,directions:[],weather:[]};
     s.rounds.push(round);state.selected=null;progress.step=1;progress.headline=checkedText(round.checked,round.spots.length);busyButton();
-    // map-mode first: on compact screens the panel is display:none until then, and renderSession resets its scroll.
-    if(isCompact())mapMode(true);renderSession(true);fitMap();renderProgress();announce(progress.headline);
+    // The first cards of a new round are shown (on compact screens renderSession switches to map mode first).
+    renderSession(true,{reveal:true});fitMap();renderProgress();announce(progress.headline);
     // Two places at a time: each /api/leg is its own Worker request, so this halves the wait without exceeding
     // per-request limits. A rate limit stops both workers; the places not reached are marked, not left spinning.
     let next=0,stop=null,done=0;
@@ -252,29 +254,38 @@ async function runRound({direction='',label=''}){
       }
       if(item.status==='pending')break;
       renderCard(i);liveMap(true);done++;
-      const p=pick(s,item);announce(`查好 ${done}/${round.spots.length}：${item.spot.name}${item.leg?(p.ferry?'，要坐船':p.seconds!=null?`，单程约 ${duration(p.seconds)}`:''):'，没查到'}`);
+      const p=pick(s,item);announce(`查好 ${done}/${round.spots.length}：${item.spot.name}${item.leg?(p.seconds!=null?`，单程约 ${duration(p.seconds)}${p.rough?'（仅供参考）':''}`:''):'，没查到'}`);
     }};
     await Promise.all([worker(),worker()]);
     if(stop&&wholeRound(stop))throw stop;
     let skipped=0;
     if(stop)for(const x of round.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error='查询太频繁，这个没来得及查';skipped++;}
-    sortRound(s,round);progress.step=2;renderSession();if(state.selected==null)fitMap();renderProgress();
-    try{
-      // Contract C9: only places with a usable time that the visitor did not turn down.
-      const places=round.spots.filter(x=>x.leg&&x.status!=='rejected').map(x=>({x,p:pick(s,x)})).filter(({p})=>!p.ferry&&p.seconds!=null).map(({x,p})=>({
-        name:x.spot.name,amapName:x.spot.amapName||x.spot.name,city:x.spot.city,adcode:x.spot.adcode,location:x.spot.location,straightKm:x.straightKm,
-        oneWayMinutes:minutesOf(p.seconds),oneWayText:duration(p.seconds),mode:p.mode,fits:p.fits,contrast:p.fits&&contrast(x.straightKm,netSeconds(x.leg[p.mode])),
-        style:x.style||'',level:x.spot.level||null,rating:x.spot.rating??null}));
+    sortRound(s,round);progress.step=2;progress.headline='';busyButton();renderSession();if(state.selected==null)fitMap();renderProgress();
+    // Contract C9: only places with a usable time that the visitor did not turn down.
+    const places=round.spots.filter(x=>x.leg&&x.status!=='rejected').map(x=>({x,p:pick(s,x)})).filter(({p})=>p.seconds!=null).map(({x,p})=>({
+      name:x.spot.name,amapName:x.spot.amapName||x.spot.name,city:x.spot.city,adcode:x.spot.adcode,location:x.spot.location,straightKm:x.straightKm,
+      oneWayMinutes:minutesOf(p.seconds),oneWayText:duration(p.seconds),mode:p.mode,rail:p.mode==='transit'&&!!x.leg.transit?.rail,rough:p.rough,fits:p.fits,contrast:p.fits&&contrastOf(x.straightKm,x.leg,p.mode,p.seconds),
+      style:x.style||'',level:x.spot.level||null,rating:x.spot.rating??null}));
+    // Nothing to sum up: say so here instead of sending an empty request the server must refuse.
+    if(!places.length)round.summary=skipped?'这批都没来得及查，过一分钟点卡片上的“重新查”':'这批都没查到可用的单程时间，换个方向或放宽条件再试试';
+    else try{
+      const asked={hours:s.prefs.hours,mode:s.prefs.mode,rejected:[...s.rejected]};
       const fin=await api('/api/ask/finish',{input:s.input,prefs:s.prefs,round:{liked:refsOf(s,s.liked),rejected:refsOf(s,s.rejected)},places});
-      Object.assign(round,{summary:fin.summary||'',directions:Array.isArray(fin.directions)?fin.directions:[],weather:Array.isArray(fin.weather)?fin.weather:[]});
-    }catch{round.summary='';}
+      // A place turned down while the summary was being written must not lead it; a limit loosened meanwhile keeps the
+      // sentence written for it.
+      const late=s.rejected.filter(n=>!asked.rejected.includes(n)),changed=s.prefs.hours!==asked.hours||s.prefs.mode!==asked.mode;
+      const summary=late.some(n=>String(fin.summary||'').includes(n))?'':fin.summary||'';
+      Object.assign(round,{weather:Array.isArray(fin.weather)?fin.weather:[]});
+      if(!changed)Object.assign(round,{summary,directions:Array.isArray(fin.directions)?fin.directions:[]});
+      else if(round.summary===null)round.summary='';
+    }catch{if(round.summary===null)round.summary='';}
     progress.step=3;renderSession();storeSession(s);
     const secs=Math.round((Date.now()-progress.start)/1000);
-    if(skipped)endProgress(`有 ${skipped} 个地方没来得及查（服务太忙），过一分钟再点“再推一批”`,'warning');
+    if(skipped)endProgress(`有 ${skipped} 个地方没来得及查（服务太忙），过一分钟点卡片上的“重新查”`,'warning');
     else endProgress(`查完了，用时 ${secs} 秒`,'done');
   }catch(e){
     if(round&&!round.spots.some(x=>x.leg))s.rounds.pop();
-    else if(round){for(const x of round.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error='这次没查完，可以再推一批重试';}if(round.summary===null)round.summary='';storeSession(s);}
+    else if(round){for(const x of round.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error='这次没查完，可以点“重新查”';}if(round.summary===null)round.summary='';storeSession(s);}
     endProgress(e.message,'error');feedback(e.message,true);if(s.rounds.length)renderSession();else hideResults();
   }
   finally{clearInterval(progress.timer);setBusy(false);updateAskOrigin();}
@@ -285,8 +296,9 @@ const trainsOf=t=>Array.isArray(t?.trains)&&t.trains.length?t.trains:null;
 // G, C and D trains are high-speed; anything else (K, T, Z…) is an ordinary train.
 const railWord=t=>{const n=trainsOf(t)??t?.routes?.[0]?.legs?.filter(l=>l.mode==='铁路').map(l=>l.name);return n?.length?(n.every(v=>/^[GCD]/i.test(v))?'高铁':'火车'):'高铁/火车';};
 const TRANSIT_TEXT=t=>!t?'公共交通':t.via==='station'?(railWord(t)==='火车'?'火车+打车':'高铁+打车'):t.rail?railWord(t):'公共交通';
-function transitName(t,prefMode){if(t.slow)return '慢车/公交换乘';if(prefMode==='rail'&&t.rail===false)return '没查到高铁方案 · 公共交通';return TRANSIT_TEXT(t);}
-const modeName=(l,p,prefMode)=>p.mode==='drive'?'自驾':transitName(l.transit,prefMode);
+// A slow answer keeps its real name: G, C and D trains are never called "慢车" (live 2026-12-10: G3078 to 惠州北 was).
+function transitName(l,prefMode){const t=l.transit;if(isSlow(l))return t.rail?TRANSIT_TEXT(t):'公交换乘';if(prefMode==='rail'&&t.rail===false)return '没查到高铁方案 · 公共交通';return TRANSIT_TEXT(t);}
+const modeName=(l,p,prefMode)=>p.mode==='drive'?'自驾':transitName(l,prefMode);
 function markActive(){
   document.querySelectorAll('#results .spot-card').forEach(el=>{const on=el.id==='spot-'+state.selected;el.classList.toggle('active',on);el.querySelector('.spot-pick')?.setAttribute('aria-pressed',String(on));});
   const all=$('#see-all');if(all)all.hidden=state.selected==null;
@@ -294,8 +306,7 @@ function markActive(){
 function liveMap(animate=false){
   const s=state.session,r=lastRound(s);if(!r)return;
   state.selected=null;state.map.legs=[];state.map.ends=null;markActive();
-  // A place that needs a ferry has no trustworthy time, so it gets no time label on the map.
-  const shown=r.spots.map((x,i)=>({x,i,p:pick(s,x)})).filter(({x,p})=>x.status!=='rejected'&&!p.ferry);
+  const shown=r.spots.map((x,i)=>({x,i,p:pick(s,x)})).filter(({x})=>x.status!=='rejected');
   state.map.points=[originPoint(s.origin),...shown.map(({x,i,p})=>{const time=x.leg?(p.seconds==null?'没查到':duration(p.seconds)):x.status==='fail'?'没查到':'查询中…';
     return {name:x.spot.name,label:x.spot.name,time,mapLabel:`${x.spot.name} ${time}`,location:x.spot.location,comparisonIndex:i,tier:x.leg?tierOf(p.seconds):0,pending:!x.leg,dim:!!x.leg&&!p.fits};})];
   state.map.spokes=shown.filter(({x,p})=>x.leg&&p.seconds!=null).map(({x,i,p})=>({from:s.origin.location,to:x.spot.location,tier:tierOf(p.seconds),reference:p.mode==='transit'&&!!x.leg.transit?.reference,drive:p.mode==='drive',index:i,animate:animate&&!x.drawn}));
@@ -308,11 +319,19 @@ function metaText(s,r){
   return [s.prefs.styles.map(x=>STYLE_LABEL[x]).join('、'),days,`单程 ${s.prefs.hours} 小时内`,`第 ${r.number} 轮`].filter(Boolean).join(' · ');
 }
 const unsettled=r=>r.spots.some(x=>x.status==='pending'||x.status==='active');
-function renderSession(fit=false){
+// Whether the results panel is on screen: on compact layouts it shows only in map mode.
+const resultsShown=()=>!$('#result-section').hidden&&(!isCompact()||$('#explore').classList.contains('map-mode'));
+// reveal: the visitor asked to see results (a new round's first cards, a direct lookup, reopening a saved result,
+// 返回上次结果). Any other redraw leaves a panel the visitor closed closed and keeps 返回上次结果 reachable (a round that
+// finished after the visitor tapped × or 改条件 used to pop back on a desktop and become unreachable on a phone).
+function renderSession(fit=false,{reveal=false}={}){
   const s=state.session,r=lastRound(s);if(!r)return;
   // Rebuilding the list must not fold up a "怎么去" the visitor is reading (cards are keyed by place name).
   const openKeys=new Set([...document.querySelectorAll('#results details.how[open]')].map(d=>d.closest('.spot-card')?.dataset.key)),overOpen=!!$('#results details.over-group[open]');
-  $('#result-section').hidden=false;$('#open-results').hidden=true;$('#explore').classList.add('explore-has-results');
+  const show=reveal||resultsShown();
+  if(show){$('#result-section').hidden=false;$('#open-results').hidden=true;if(isCompact())mapMode(true);}
+  else $('#open-results').hidden=false;
+  $('#explore').classList.add('explore-has-results');$('#results').classList.remove('stale');
   if(fit){$('#result-section').scrollTop=0;$('#results').scrollTop=0;}
   // Place names wrap as a whole when they can ("从广州市中心 / 出发", not "从广州市中 / 心出发").
   const keep=t=>node('span',{class:'keep'},t);
@@ -321,7 +340,8 @@ function renderSession(fit=false){
   const head=[];
   if(!s.direct){
     if(r.profile)head.push(node('p',{class:'profile-bar'},icon('sparkles'),r.profile));
-    head.push(node('p',{class:'summary-line'},r.summary===null?(unsettled(r)?'正在逐个核对单程时间…':'时间都查好了，正在写总结、查天气…'):r.summary||`共 ${r.spots.length} 个地方，按单程时间排好了。`));
+    const timed=r.spots.some(x=>x.status!=='rejected'&&x.leg&&pick(s,x).seconds!=null);
+    head.push(node('p',{class:'summary-line'},r.summary===null?(unsettled(r)?'正在逐个核对单程时间…':'时间都查好了，正在写总结、查天气…'):r.summary||(timed?`共 ${r.spots.length} 个地方，按单程时间排好了。`:'这批都没查到可用的单程时间，换个方向或放宽条件再试试。')));
     const relaxers=noFitActions(s,r);if(relaxers)head.push(relaxers);
     if(r.checked?.dropped?.length)head.push(node('details',{class:'check-log'},node('summary',{},`高德核对记录（去掉 ${r.checked.dropped.length} 个）`),node('ul',{},r.checked.dropped.map(d=>node('li',{},`${d.name}：${d.reason}`)))));
   }
@@ -338,7 +358,8 @@ function renderSession(fit=false){
 // mode already gives way to any way that fits (pickMode), so it shows only if that rule ever changes.
 function noFitActions(s,r){
   const live=r.spots.filter(x=>x.status!=='rejected'&&x.leg);
-  if(unsettled(r)||!live.length||live.some(x=>pick(s,x).fits))return null;
+  // Not before the summary is back: it would overwrite the sentence written for the looser limit.
+  if(r.summary===null||unsettled(r)||!live.length||live.some(x=>pick(s,x).fits))return null;
   const helps=(mode,hours)=>live.some(x=>pickMode(x.leg,mode,hours).fits);
   const hours=[3,4,5].find(h=>h>s.prefs.hours&&helps(s.prefs.mode,h));
   const buttons=[s.prefs.mode!=='any'&&helps('any',s.prefs.hours)?node('button',{type:'button',onclick:()=>relax(s,{mode:'any'},'改成“都看看”')},'改成都看看'):null,
@@ -368,15 +389,15 @@ function groupedCards(s,r){
   for(const c of cards){
     // A card the visitor turned down stays in the ring it was in, so undoing it puts nothing out of place.
     const st=c.x.status==='rejected'?(c.x.prevStatus||'done'):c.x.status,p=pick(s,c.x);
-    let key=st!=='done'?'none':p.ferry?'ferry':p.seconds==null?'none':!p.fits?'over':RINGS.findIndex(([lim])=>fitsWithin(p.seconds,lim/3600));
+    let key=st!=='done'?'none':p.seconds==null?'none':!p.fits?'over':RINGS.findIndex(([lim])=>fitsWithin(p.seconds,lim/3600));
     if(key===-1)key='over';
     if(!groups.has(key))groups.set(key,[]);groups.get(key).push(c);
   }
   const out=[],fitting=[...RINGS.keys()].reduce((n,k)=>n+(groups.get(k)?.length||0),0);
-  for(const k of [...RINGS.keys(),'over','ferry','none']){const list=groups.get(k);if(!list)continue;
+  for(const k of [...RINGS.keys(),'over','none']){const list=groups.get(k);if(!list)continue;
     const cardsOut=list.map(({x,i})=>cardNode(x,i));
     if(k==='over'){out.push(node('details',{class:'over-group'},node('summary',{},fitting?`另有 ${list.length} 个超出你设的 ${h} 小时（点开看）`:`这 ${list.length} 个都超出你设的 ${h} 小时（点开看）`),ringTitle('over',`超过 ${h} 小时`,`超出你设的 ${h} 小时，仅供参考`),...cardsOut));continue;}
-    const [title,sub]=k==='ferry'?['要坐船，时间算不准','']:k==='none'?['没查到路线','']:[RINGS[k][1],RINGS[k][2]];
+    const [title,sub]=k==='none'?['没查到路线','']:[RINGS[k][1],RINGS[k][2]];
     out.push(ringTitle(k,title,sub),...cardsOut);}
   return out;
 }
@@ -384,12 +405,13 @@ function renderCard(i){const s=state.session,r=lastRound(s),old=$('#spot-'+i);if
 const md=d=>{const m=String(d||'').match(/^\d{4}-(\d{2})-(\d{2})/);return m?`${+m[1]}/${+m[2]}`:String(d||'');};
 const dayText=d=>`${md(d.date)} ${d.day}${d.night&&d.day!==d.night?'转'+d.night:''} ${d.low}~${d.high}°`;
 // AMap forecasts cover 4 days. Further out the nearest forecast is shown and labelled as such.
+// Each day is one unbreakable piece, so a narrow card wraps between days instead of cutting "大雪转小雪" with "…".
 function weatherOf(r,name){
   const w=r.weather?.find(x=>x.name===name);if(!w)return null;
   const days=Array.isArray(w.days)?w.days:[];
-  if(!days.length)return {text:'天气暂时查不到，出发前再看一次',wet:false};
-  if(w.outside)return {text:`${md(w.departure)} 出发，预报还没发布（高德只提供 4 天内预报）；最近：${days.map(dayText).join('  ')}`,wet:false};
-  return {text:days.map(dayText).join('  ')+(w.partial?'；之后几天还没有预报':''),wet:days.some(d=>/雨|雪/.test(`${d.day}${d.night}`))};
+  if(!days.length)return {parts:[['天气暂时查不到，出发前再看一次',false]],wet:false};
+  if(w.outside)return {parts:[[`${md(w.departure)} 出发，预报还没发布（高德只提供 4 天内预报）；最近：`,false],...days.map(d=>[dayText(d),true])],wet:false};
+  return {parts:[...days.map(d=>[dayText(d),true]),...(w.partial?[['之后几天还没有预报',false]]:[])],wet:days.some(d=>/雨|雪/.test(`${d.day}${d.night}`))};
 }
 // One extra line on the card only when the choice of mode needs explaining.
 function modesNode(l,p,s){
@@ -399,9 +421,13 @@ function modesNode(l,p,s){
     const pref=p.pref==='drive'?d:t,prefWord=p.pref==='drive'?'自驾':railWord(t),useWord=p.mode==='drive'?'自驾':TRANSIT_TEXT(t);
     return node('div',{class:'modes'},node('span',{},icon(p.pref==='drive'?'route':'train-front'),`${prefWord}约 ${duration(pref.seconds)}，超出你设的 ${h} 小时`),node('span',{class:'chosen faster'},icon(p.mode==='drive'?'route':'train-front'),`${useWord}可到`));
   }
+  const slow=isSlow(l);
   if(s.prefs.mode==='rail'&&p.mode==='drive'&&t&&!t.rail)
-    return node('div',{class:'modes'},node('span',{},icon('train-front'),`没查到高铁方案${t.slow?'':` · 公共交通约 ${duration(t.seconds)}`}`),node('span',{class:'chosen'+(d.seconds<t.seconds?' faster':'')},icon('route'),`自驾 约 ${duration(d.seconds)}`));
-  if(!t||t.slow)return null;
+    return node('div',{class:'modes'},node('span',{},icon('train-front'),`没查到高铁方案${slow?'':` · 公共交通约 ${duration(t.seconds)}`}`),node('span',{class:'chosen'+(d.seconds<t.seconds?' faster':'')},icon('route'),`自驾 约 ${duration(d.seconds)}`));
+  // Prefer rail, and rail exists but takes far longer than the car: say why the card shows the car.
+  if(s.prefs.mode==='rail'&&p.mode==='drive'&&t&&slow&&t.rail)
+    return node('div',{class:'modes'},node('span',{},icon('train-front'),`${TRANSIT_TEXT(t)} 约 ${duration(t.seconds)}，比自驾慢太多`),node('span',{class:'chosen faster'},icon('route'),`自驾 约 ${duration(d.seconds)}`));
+  if(!t||slow)return null;
   const chosen=p.mode==='drive'?d:t,other=p.mode==='drive'?t:d;
   if(other.seconds+300>chosen.seconds)return null;
   const cls=(chosen,faster)=>[chosen?'chosen':'',faster?'faster':''].filter(Boolean).join(' ')||null;
@@ -413,9 +439,8 @@ function cardNode(x,i){
   const liked=s.liked.includes(sp.name),km=node('span',{class:'km'},`直线 ${x.straightKm} 公里`);
   const thumb=sp.photos?.[0]?node('img',{src:sp.photos[0],alt:'',loading:'lazy',referrerpolicy:'no-referrer',onerror:e=>e.target.replaceWith(node('span',{class:'thumb-fallback'},sp.name.slice(0,1)))}):node('span',{class:'thumb-fallback'},sp.name.slice(0,1));
   let headline;
-  if(done&&p.ferry)headline=node('div',{class:'headline ferry'},km,node('span',{class:'ferry-note'},'最后一段要坐船，高德没有船班时间，没算进时间圈'));
-  else if(done&&sec!=null)headline=node('div',{class:'headline'},km,node('strong',{},'约 '+duration(sec)),node('span',{class:'mode'},icon(p.mode==='drive'?'route':'train-front'),modeName(l,p,s.prefs.mode)),
-    fits&&contrast(x.straightKm,netSeconds(l[p.mode]))?node('span',{class:'contrast-tag'},'看着远，其实近'):null,
+  if(done&&sec!=null)headline=node('div',{class:'headline'},km,node('strong',{},'约 '+duration(sec)),node('span',{class:'mode'},icon(p.mode==='drive'?'route':'train-front'),modeName(l,p,s.prefs.mode)),
+    fits&&contrastOf(x.straightKm,l,p.mode,sec)?node('span',{class:'contrast-tag'},'看着远，其实近'):null,
     !fits&&(unsettled(r)||s.direct)?node('span',{class:'over'},`超过 ${h} 小时`):null);
   else headline=node('p',{class:'headline pending'},km,node('span',{},x.status==='fail'?(x.error||'高德没有查到可用的路线'):x.status==='active'?'正在用高德查时间…':done?'高德没有查到可用的路线':'排队中…'));
   const w=weatherOf(r,sp.name);
@@ -426,9 +451,11 @@ function cardNode(x,i){
       sp.city?node('p',{class:'spot-sub'},String(sp.city).replace(/市$/,'')):null,
       headline,
       done&&l?modesNode(l,p,s):null,
+      done&&p.rough?node('p',{class:'route-caveat'},icon('circle-alert'),ROUGH_TEXT):null,
+      x.status==='fail'?node('div',{class:'spot-actions'},node('button',{type:'button','data-act':'retry',disabled:state.busy||null,onclick:()=>retrySpot(i)},'重新查')):null,
       l&&!fits&&x.straightKm>=400&&(x.straightKm>=500||sec>=8*3600)?node('p',{class:'flight-hint'},'这么远，坐飞机可能更快（暂不含航班）',node('a',{href:'https://flights.ctrip.com/',target:'_blank',rel:'noreferrer'},'查机票',icon('arrow-up-right'))):null,
       x.highlight?node('p',{class:'highlight'},x.highlight):null,
-      w?node('p',{class:'weather'+(w.wet?' wet':'')},icon('calendar-days'),w.text):null,
+      w?node('p',{class:'weather'+(w.wet?' wet':'')},icon('calendar-days'),...w.parts.flatMap(([text,keep],k,a)=>[k&&a[k-1][1]?(keep?' · ':'；'):'',node('span',{class:keep?'wday':null},text)])):null,
       done?node('div',{class:'spot-actions'},
         s.direct?null:node('button',{type:'button',class:liked?'on':null,'data-act':'like','aria-pressed':String(liked),onclick:()=>react(i,'like')},liked?'已喜欢这类':'喜欢这类'),
         s.direct?null:node('button',{type:'button','data-act':'reject',onclick:()=>react(i,'reject')},'不想去'),
@@ -448,10 +475,11 @@ function legLabel(leg){
   if(leg.mode==='铁路')return /^[GCD]\d/i.test(leg.name||'')?'高铁':'火车';
   return leg.mode;
 }
-function legView(leg,endName){
-  const label=legLabel(leg),name=leg.name||'',seat=leg.mode==='铁路'?seatText(leg.seats):'';
+// shown: the rounded time this row displays so that the rows add up (routeRows); the leg's own time otherwise.
+function legView(leg,endName,shown=null){
+  const label=legLabel(leg),name=leg.name||'',seat=leg.mode==='铁路'?seatText(leg.seats):'',sec=shown??leg.duration;
   const title=/^(地铁|轨道交通)/.test(name)||name.startsWith(leg.mode)||name.startsWith(label)||/接驳/.test(name)?name:`${label} · ${name}`;
-  return node('div',{class:'leg'},node('strong',{},title),leg.from||leg.to?node('p',{},`${leg.from||'出发'} → ${leg.to||endName||'目的地'}`):null,node('p',{},[leg.duration!=null?duration(leg.duration):'耗时未提供',seat].filter(Boolean).join(' · ')));
+  return node('div',{class:'leg'},node('strong',{},title),leg.from||leg.to?node('p',{},`${leg.from||'出发'} → ${leg.to||endName||'目的地'}`):null,node('p',{},[sec!=null?duration(sec):'耗时未提供',seat].filter(Boolean).join(' · ')));
 }
 const stepRow=(title,text)=>node('div',{class:'leg'},node('strong',{},title),text?node('p',{},text):null);
 const NUM='①②③④⑤⑥⑦⑧';
@@ -464,8 +492,11 @@ function stationJourney(t,sp){
   const taxi=Math.max(0,t.seconds-buffer-railSeconds-600),rows=[];
   let taxiShown;
   if(t.railLeg&&t.accessSeconds!=null){
-    const rl=t.railLeg,ride=rl.seconds??0,wait=Math.max(0,railSeconds-t.accessSeconds-ride),[a,w,ride2,tx]=splitMinutes([t.accessSeconds,wait,ride,taxi]),seat=seatText(rl.seats);
+    // afterSeconds: the bus or walk from the arrival station to the station the AI named (live 承德南 → 承德站), which
+    // used to be shown as waiting ("候车 1小时34分").
+    const rl=t.railLeg,ride=rl.seconds??0,after=(t.afterSeconds??0)>=60?t.afterSeconds:0,wait=Math.max(0,railSeconds-t.accessSeconds-ride-after),[a,w,ride2,af,tx]=splitMinutes([t.accessSeconds,wait,ride,after,taxi]),seat=seatText(rl.seats);
     rows.push([`市内到${asStation(rl.from)}`,`约 ${duration(a)}（含步行）`],['候车',`约 ${duration(w)}`],[`${rl.name||'列车'} ${rl.from||''}→${rl.to||''}`,[duration(ride2),seat].filter(Boolean).join(' · ')]);
+    if(after)rows.push([`${asStation(rl.to)}到${arrive}（公交或步行）`,`约 ${duration(af)}`]);
     taxiShown=tx;
   }else{const [rail,tx]=splitMinutes([railSeconds,taxi]);rows.push([`到${arrive}（含市内接驳和候车）`,`约 ${duration(rail)}`]);taxiShown=tx;}
   rows.push([`${arrive}打车到景区`,`约 ${duration(taxiShown)}，另留 10 分钟换乘`]);
@@ -474,9 +505,19 @@ function stationJourney(t,sp){
   if(t.directSeconds!=null&&t.directSeconds>t.seconds)out.push(node('p',{class:'subtext'},`直达公共交通约 ${duration(t.directSeconds)}，这样走快 ${Math.round((t.directSeconds-t.seconds)/60)} 分钟`));
   return node('div',{class:'journey'},...out);
 }
+// Legs of one AMap route with its waiting time as a row of its own, so the rows add up to the route's total: AMap's
+// duration runs about 30 minutes past the sum of the legs on rail routes (live 2026-12-10, every direct rail card).
+// The wait goes just before the first train; without a train, after the last leg. Rows round together (splitMinutes).
+function routeRows(route,endName,lead=[],tail=[]){
+  const legs=route?.legs||[],sum=legs.reduce((n,g)=>n+(g.duration||0),0),known=legs.length&&legs.every(g=>g.duration!=null);
+  const wait=known&&route.duration!=null?Math.max(0,route.duration-sum):0,at=wait>=60?(i=>i<0?legs.length:i)(legs.findIndex(g=>g.mode==='铁路')):-1;
+  const items=[...lead.map(r=>({row:r,sec:r.sec})),...legs.flatMap((g,k)=>[...(k===at?[{wait:true,sec:wait}]:[]),{leg:g,k,sec:g.duration||0}]),...(at===legs.length?[{wait:true,sec:wait}]:[]),...tail.map(r=>({row:r,sec:r.sec}))];
+  const shown=splitMinutes(items.map(v=>v.sec));
+  return items.map((v,j)=>v.wait?stepRow('候车',`约 ${duration(shown[j])}`):v.row?v.row.render(shown[j]):legView(v.leg,v.k===legs.length-1?endName:'',known?shown[j]:null));
+}
+const ROUGH_TEXT='高德给的路线很慢，可能要绕山路或坐船，时间仅供参考，出发前请自己核实';
 function outboundNode(x,p){
   const sp=x.spot,l=x.leg,t=l.transit,d=l.drive;
-  if(p.ferry)return node('p',{class:'subtext'},'最后一段要坐船，高德没有船班时间，请先查好船票再安排。');
   if(p.mode==='drive'&&d){
     const buffer=d.bufferSeconds??1800,rows=[stepRow(`全程自驾 约 ${duration(d.seconds-buffer)}`,[d.km?`${Math.round(d.km)} 公里`:'',d.tolls?`过路费 ${money(d.tolls)}`:''].filter(Boolean).join(' · '))];
     if(buffer>0)rows.push(stepRow('出发前后预留',duration(buffer)));
@@ -484,15 +525,16 @@ function outboundNode(x,p){
   }
   if(p.mode!=='transit'||!t)return null;
   if(t.via==='station')return stationJourney(t,sp);
-  const legs=t.routes?.[0]?.legs||[];if(!legs.length)return null;
-  const buffer=t.bufferSeconds??1800,rows=legs.map((g,k,a)=>legView(g,k===a.length-1?sp.name:''));
+  const route=t.routes?.[0];if(!route?.legs?.length)return null;
+  const buffer=t.bufferSeconds??1800,rows=routeRows({...route,duration:route.duration??t.seconds-buffer},sp.name);
   if(buffer>0)rows.push(stepRow(t.rail?'进站预留':'出发前后预留',duration(buffer)));
   return node('div',{class:'journey'},...rows);
 }
 // The full comparison of both ways (fares, tolls) lives here instead of on the card.
 function compareNode(l,p,prefMode){
-  const t=l.transit,d=l.drive;
-  const tLine=!t||t.seconds==null?'公共交通没查到':t.slow?`高德只查到约 ${duration(t.seconds)} 的慢车/公交换乘，高铁或直达大巴请以 12306／客运站为准`:`${transitName(t,prefMode)} 约 ${duration(t.seconds)}${t.fare!=null?` · 车票约 ${money(t.fare)}${t.via==='station'?'，不含打车':''}`:''}`;
+  const t=l.transit,d=l.drive,trains=trainsOf(t);
+  const tLine=!t||t.seconds==null?'公共交通没查到':isSlow(l)?(t.rail?`${TRANSIT_TEXT(t)} 约 ${duration(t.seconds)}${trains?`（${trains.join('、')}）`:''}，比自驾慢很多；高德给的车次未必最快，以 12306 为准`:`高德只查到约 ${duration(t.seconds)} 的公交换乘，直达大巴以客运站为准`)
+    :`${transitName(l,prefMode)} 约 ${duration(t.seconds)}${t.fare!=null?` · 车票约 ${money(t.fare)}${t.via==='station'?'，不含打车':''}`:''}`;
   const dLine=!d||d.seconds==null?'自驾没查到':`自驾 约 ${duration(d.seconds)}${d.tolls?` · 过路费 ${money(d.tolls)}`:''}`;
   return node('div',{class:'how-compare'},node('p',{class:p.mode==='transit'?'chosen':null},icon('train-front'),tLine),node('p',{class:p.mode==='drive'?'chosen':null},icon('route'),dLine));
 }
@@ -502,6 +544,7 @@ function detailNode(x){
   const links=st?[node('a',{href:amapLink(o.location,o.name,st.location,st.name,'bus'),target:'_blank',rel:'noreferrer'},`在高德里打开：到${st.name}`,icon('arrow-up-right')),node('a',{href:amapLink(st.location,st.name,sp.location,sp.name,'car'),target:'_blank',rel:'noreferrer'},`在高德里打开：${st.name}打车到景区`,icon('arrow-up-right'))]
     :[node('a',{href:amapLink(o.location,o.name,sp.location,sp.name,p.mode==='drive'?'car':'bus'),target:'_blank',rel:'noreferrer'},'在高德里打开',icon('arrow-up-right'))];
   return node('div',{class:'how-body'},
+    p.rough?node('p',{class:'subtext'},ROUGH_TEXT+'。'):null,
     compareNode(l,p,s.prefs.mode),
     node('p',{class:'how-title'},'去程'),outboundNode(x,p)||node('p',{class:'subtext'},'高德没有查到可用的路线。'),
     node('div',{class:'return-slot'},node('p',{class:'subtext'},'正在准备返程…')),
@@ -521,7 +564,7 @@ function revealDetails(d){
   if(by>0)sc.scrollBy({top:by,behavior:reduced()?'auto':'smooth'});
 }
 async function fillReturn(i,details){
-  const s=state.session,r=lastRound(s),x=r.spots[i],slot=details.querySelector('.return-slot');if(!x?.leg||!slot)return;
+  const s=state.session,r=lastRound(s),x=r?.spots[i],slot=details.querySelector('.return-slot');if(!x?.leg||!slot)return;
   if(x.back){slot.replaceChildren(returnNode(x.back,x));return;}
   slot.replaceChildren(node('p',{class:'origin-searching'},icon('loader-circle'),'正在查返程…'));
   try{
@@ -530,26 +573,45 @@ async function fillReturn(i,details){
     x.back=(await returnJobs.get(x)).back;slot.replaceChildren(returnNode(x.back,x));if(!state.busy)storeSession(s);
   }catch(e){slot.replaceChildren(node('p',{class:'warning'},'返程没查到：'+e.message));}
 }
+// A drive card drives back (the car is at the place), so its return is one line. A transit card lists the taxi to the
+// station, the legs with AMap's wait and the station allowance, adding up to the return total.
 function returnNode(b,x){
-  const s=state.session,t=b.transit,d=b.drive,st=x.leg.transit?.via==='station'?x.leg.transit.station:null;
+  const s=state.session,t=b.transit,d=b.drive,p=pick(s,x),st=x.leg.transit?.via==='station'?x.leg.transit.station:null;
   const tText=t?`${t.rail?railWord(t):'公共交通'} 约 ${duration(t.seconds)}`:'公共交通没查到',dText=d?`自驾 约 ${duration(d.seconds)}${d.tolls?` · 过路费 ${money(d.tolls)}`:''}`:'自驾没查到';
-  const rows=[];
-  if(st&&t){const transfer=t.transferSeconds??x.leg.transit.transferSeconds;rows.push(stepRow(`① 从景区打车到${st.name}`,transfer!=null?`约 ${duration(Math.max(0,transfer-600))}，另留 10 分钟换乘`:''));}
-  const legs=t?.routes?.[0]?.legs||[];rows.push(...legs.map((g,k,a)=>legView(g,k===a.length-1?s.origin.name:'')));
-  return node('div',{},node('p',{class:'how-title'},'返程'),node('p',{},(s.prefs.mode==='drive'?[dText,tText]:[tText,dText]).join('  |  ')),rows.length?node('div',{class:'journey'},...rows):null);
+  if(p.mode==='drive')return node('div',{},node('p',{class:'how-title'},'返程'),node('p',{},dText));
+  let rows=[];
+  if(t?.routes?.[0]){
+    const transfer=st?(t.transferSeconds??x.leg.transit.transferSeconds):null,buffer=t.bufferSeconds??0,route=t.routes[0];
+    const lead=st&&transfer!=null?[{sec:transfer,render:v=>stepRow(`从景区打车到${st.name}`,`约 ${duration(Math.max(0,v-600))}，另留 10 分钟换乘`)}]:[];
+    const tail=buffer>0?[{sec:buffer,render:v=>stepRow(t.rail?'进站预留':'出发前后预留',duration(v))}]:[];
+    rows=routeRows({...route,duration:route.duration??t.seconds-buffer-(transfer??0)},s.origin.name,lead,tail);
+  }
+  return node('div',{},node('p',{class:'how-title'},'返程'),node('p',{},[tText,dText].join('  |  ')),rows.length?node('div',{class:'journey'},...rows):null);
 }
 function react(i,kind){
-  const s=state.session,r=lastRound(s),x=r.spots[i],n=x.spot.name,wasLiked=s.liked.includes(n);
+  const s=state.session,r=lastRound(s),x=r?.spots[i];if(!x)return;
+  const n=x.spot.name,wasLiked=s.liked.includes(n),sel=state.selected;
   s.liked=s.liked.filter(v=>v!==n);s.rejected=s.rejected.filter(v=>v!==n);
   if(kind==='like'&&!wasLiked)s.liked.push(n);
   if(kind==='reject'){s.rejected.push(n);x.prevStatus=x.status;x.status='rejected';}
   if(kind==='undo')x.status=x.prevStatus||'done';
   // Liking only changes that button, so an open "怎么去" and the map selection stay as they are.
   if(kind==='like'){const liked=s.liked.includes(n),b=$(`#spot-${i} [data-act="like"]`);if(b){b.classList.toggle('on',liked);b.textContent=liked?'已喜欢这类':'喜欢这类';b.setAttribute('aria-pressed',String(liked));}}
-  else{renderCard(i);liveMap();}
+  // Turning down another place keeps the selected one on the map; turning down the selected one shows all again, framed.
+  else if(sel!=null&&sel!==i&&r.spots[sel]?.leg){renderCard(i);showSelected(sel);markActive();drawMap();}
+  else{renderCard(i);liveMap();if(sel!=null)fitMap();}
   renderNextRound();
   // Mid-round changes are saved with the finished round, never as a half-checked session.
   if(!state.busy)storeSession(s);
+}
+// One place the rate limit skipped is checked again on its own; the round, its summary and its memory stay as they are.
+async function retrySpot(i){
+  const s=state.session,r=lastRound(s),x=r?.spots[i];if(!x||state.busy||x.status!=='fail')return;
+  x.status='active';delete x.error;renderCard(i);
+  try{x.leg=(await api('/api/leg',{input:s.input,spot:x.spot,station:x.station??null,stationHint:x.stationHint||''})).leg;x.status='done';}
+  catch(e){x.status='fail';x.error=['RATE_LIMITED','PROVIDER_LIMIT'].includes(e.code)?'查询还是太频繁，过一分钟再点“重新查”':e.message;}
+  if(lastRound(state.session)!==r)return;
+  sortRound(s,r);renderSession();storeSession(s);
 }
 function renderNextRound(){
   const s=state.session,r=lastRound(s),box=$('#next-round');
@@ -559,7 +621,7 @@ function renderNextRound(){
   const counts=[s.liked.length?`喜欢 ${s.liked.length} 个`:'',s.rejected.length?`不想去 ${s.rejected.length} 个`:''].filter(Boolean).join('、');
   box.replaceChildren(
     node('p',{class:'next-title'},fed?`已记下：${counts}，下一批会参考`:'选个方向，再推一批'),
-    node('div',{class:'next-chips'},node('button',{type:'button',class:'primary-chip',onclick:e=>go('',e.currentTarget)},fed?'按我的喜好再推一批':'再推一批'),...r.directions.map(d=>node('button',{type:'button',onclick:e=>go(d,e.currentTarget)},d.label))),
+    node('div',{class:'next-chips'},node('button',{type:'button',class:'primary-chip',onclick:e=>go('',e.currentTarget)},fed?'按我的喜好再推一批':'再推一批'),...r.directions.map(d=>node('button',{type:'button',onclick:e=>go(d,e.currentTarget)},d.id==='rail'?MODE_LABEL.rail:d.label))),
     node('form',{class:'next-custom',onsubmit:e=>{e.preventDefault();go(e.target.querySelector('input').value.trim(),e.target.querySelector('button'));}},node('input',{placeholder:'或者说一句：比如“想人少一点”',maxlength:'60','aria-label':'补充下一轮的要求'}),node('button',{type:'submit'},'换一批')));
   if(state.busy)box.querySelectorAll('button,input').forEach(b=>b.disabled=true);
 }
@@ -598,6 +660,10 @@ $('#map-fit').addEventListener('click',showAll);
 $('#see-all')?.addEventListener('click',showAll);
 
 // ---------- direct: "already know where" ----------
+// The box is the last thing in the planner, so its results used to open below the screen's edge on every size: bring
+// the box to the top of the planner when it opens and whenever its results change (the open box reserves room below).
+function revealDirect(){const box=$('#direct .origin-search');if(box&&$('#direct').open)box.scrollIntoView({block:'start',behavior:reduced()?'auto':'smooth'});}
+$('#direct').addEventListener('toggle',()=>{if($('#direct').open)requestAnimationFrame(revealDirect);});
 function travelDates(days){
   const now=new Date(Date.now()+8*3600000),iso=d=>d.toISOString().slice(0,10),add=(d,n)=>new Date(d.getTime()+n*86400000);
   if(days==='day'){const d=iso(add(now,1));return {departure:d+'T08:00',returnAt:d+'T20:00'};}
@@ -612,12 +678,12 @@ searchBox($('#direct-input'),$('#direct-results'),async p=>{
   const R=6371,rad=Math.PI/180,[x1,y1]=state.origin.location.split(',').map(Number),[x2,y2]=spot.location.split(',').map(Number);
   const km=Math.round(2*R*Math.asin(Math.sqrt(Math.sin((y2-y1)*rad/2)**2+Math.cos(y1*rad)*Math.cos(y2*rad)*Math.sin((x2-x1)*rad/2)**2)));
   const round={number:1,profile:'',summary:null,directions:[],weather:[],queriedAt:new Date().toISOString(),spots:[{spot:{...spot,city:shortPlace(spot.address||'')},station:null,stationHint:'',highlight:'',straightKm:km,status:'active',leg:null}]};
-  state.session.rounds.push(round);state.selected=null;progress.step=1;setBusy(true);if(isCompact())mapMode(true);renderSession(true);
+  state.session.rounds.push(round);state.selected=null;progress.step=1;setBusy(true);renderSession(true,{reveal:true});
   announce(`正在用高德查到${spot.name}要多久…`);
   try{round.spots[0].leg=(await api('/api/leg',{input:state.session.input,spot:round.spots[0].spot,station:null,stationHint:''})).leg;round.spots[0].status='done';}catch(e){round.spots[0].status='fail';round.spots[0].error=e.message;}
   round.summary='';renderSession(true);storeSession(state.session);setBusy(false);$('#next-round').hidden=true;
   const q=pick(state.session,round.spots[0]);announce(round.spots[0].leg?(q.seconds!=null?`查好了：到${spot.name}单程约 ${duration(q.seconds)}`:`查好了：到${spot.name}没有算出可靠的时间`):`没查到：${round.spots[0].error}`);
-},'direct');
+},'direct',revealDirect);
 
 // ---------- saved ----------
 function savedTitle(s){return s.direct?`从${s.origin.name}到${s.rounds[0]?.spots[0]?.spot.name||'目的地'}`:`从${s.origin.name}出发`;}
@@ -635,7 +701,7 @@ function openSession(s){
   goExplore();state.session=s;state.origin=s.origin;state.selected=null;
   showPrefs(s.prefs||{});
   $('#ask-input').value=s.prefs?.note||'';const note=$('details.note');if(note)note.open=!!s.prefs?.note;
-  updateAskOrigin();prefsChanged();setBusy(false);if(isCompact())mapMode(true);renderSession(true);fitMap();
+  updateAskOrigin();prefsChanged();setBusy(false);renderSession(true,{reveal:true});fitMap();
   feedback('已打开保存的结果，它不代表当前车次和路况。');
 }
 function goExplore(){$('#explore').hidden=false;$('#saved').hidden=true;$('#show-explore').classList.add('active');$('#show-saved').classList.remove('active');requestAnimationFrame(()=>mapView.resize());}
@@ -646,11 +712,14 @@ $('#back-explore').addEventListener('click',goExplore);
 
 // ---------- misc wiring ----------
 const hasResults=()=>!!state.session?.rounds.length;
-function hideResults(){$('#result-section').hidden=true;$('#open-results').hidden=!hasResults();$('#explore').classList.remove('explore-has-results');mapMode(false);}
+// Closing the list frames every place again on the map that is now uncovered (it used to stay zoomed on the last
+// selected place, with most places off screen).
+function hideResults(){$('#result-section').hidden=true;$('#open-results').hidden=!hasResults();$('#explore').classList.remove('explore-has-results');mapMode(false);
+  if(lastRound(state.session))requestAnimationFrame(()=>requestAnimationFrame(showAll));}
 for(const [id,delta]of [['zoom-in',1],['zoom-out',-1]])$('#'+id).addEventListener('click',()=>mapView.zoomBy(delta));
 $('#retry-map').addEventListener('click',()=>{$('#connection-notice').hidden=true;state.mapFailed=false;connectionStatus();mapView.init();});
 $('#close-results').addEventListener('click',hideResults);
-$('#open-results').addEventListener('click',()=>{if(hasResults()){if(isCompact())mapMode(true);renderSession(true);}});
+$('#open-results').addEventListener('click',()=>{if(hasResults())renderSession(true,{reveal:true});});
 $('#about-data').addEventListener('click',()=>$('#data-info').showModal());
 $('#close-data').addEventListener('click',()=>$('#data-info').close());
 $('#mobile-plan')?.addEventListener('click',()=>mapMode(false));

@@ -43,6 +43,18 @@ export function checkRound(session,i){
    const km=distance(p.location,x.spot.location);if(km<5)errors.push(`${prefix} ${x.spot.name} 离不想去的 ${p.name} ${km.toFixed(2)} 公里 < 5 公里`);
   }
  }
+ // One place twice under two names (live 2026-12-10: 河坊街 and 清河坊历史文化特色街区, 0.08 km apart).
+ for(let a=0;a<rows.length;a++)for(let b=a+1;b<rows.length;b++){
+  const p=rows[a].spot,q=rows[b].spot;if(!p.location||!q.location)continue;
+  const km=distance(p.location,q.location);if(km<2)errors.push(`${prefix} ${p.name} 和 ${q.name} 相距 ${km.toFixed(2)} 公里 < 2 公里（同一处）`);
+ }
+ // The summary must not call the weather unknown when the place it names has a forecast for the departure day
+ // (live 2026-12-10: “出发当天天气未知” beside cards showing 12/12 阴, 多云, 小雨).
+ const dep=String(session.input?.departure||'').slice(0,10);
+ if(dep&&/天气未知|天气不明/.test(r.summary||''))for(const w of r.weather||[]){
+  const named=rows.some(x=>names(x.spot).includes(w.name)&&names(x.spot).some(n=>r.summary.includes(n)));
+  if(named&&!w.outside&&(w.days||[]).some(d=>d.date===dep))errors.push(`${prefix} 总结说天气未知，但 ${w.name} 有出发日 ${dep.slice(5)} 的预报`);
+ }
  const cities=new Map();for(const x of rows){const city=x.spot.city||'';if(city)cities.set(city,(cities.get(city)||0)+1);}
  for(const [city,count] of cities)if(count>2)errors.push(`${prefix} ${city} ${count} 个景点 > 2（同一城市）`);
  return {ok:errors.length===0,errors,total:rows.length,fits:passed,styleHits:matched};

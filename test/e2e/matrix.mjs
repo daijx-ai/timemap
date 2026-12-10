@@ -59,7 +59,7 @@ function measure({compactMq}){
   const top=Math.max(mr?mr.top:0,header?header.bottom:0);
   const inMap=(x,y)=>mr&&x>=mr.left&&x<=mr.right&&y>=top&&y<=Math.min(mr.bottom,vh)&&x>=0&&x<=vw&&!obstacles.some(o=>x>=o.left&&x<=o.right&&y>=o.top&&y<=o.bottom);
   out.pins=$$('#map-sdk .pin').map(p=>{const r=p.getBoundingClientRect(),x=(r.left+r.right)/2,y=(r.top+r.bottom)/2,h=hits(p,x,y);
-    return {text:p.innerText.replace(/\s+/g,' ').trim(),origin:p.classList.contains('origin'),dim:p.classList.contains('dim'),collapsed:p.classList.contains('collapsed'),selected:p.classList.contains('selected'),center:[Math.round(x),Math.round(y)],inMap:inMap(x,y),hit:h.ok||!!h.el?.closest?.('.pin.collapsed'),by:h.by,font:parseFloat(getComputedStyle(p).fontSize)};});
+    return {text:p.innerText.replace(/\s+/g,' ').trim(),origin:p.classList.contains('origin'),dim:p.classList.contains('dim'),collapsed:p.classList.contains('collapsed'),selected:p.classList.contains('selected'),center:[Math.round(x),Math.round(y)],inMap:inMap(x,y),hit:h.ok||p.classList.contains('collapsed'),by:h.by,font:parseFloat(getComputedStyle(p).fontSize)};});
   out.mapVisibleFraction=mr&&mr.width*mr.height?Math.round((mr.width*mr.height-area(inter(mr,panel)))/(mr.width*mr.height)*100):null;
   // Text size: every visible text node's element, except AMap's own copyright line.
   const small=[];
@@ -129,6 +129,8 @@ function judge(size,state,m,ctx){
     if(m.zoom==null||m.zoom<5)add('d 地图缩放 ≥5',m.zoom,'#map-sdk');
     const need=m.pins.filter(p=>!p.dim),out=need.filter(p=>!p.inMap);
     if(out.length)add('d 出发点和上限内的点在可见地图区内',`${need.length-out.length}/${need.length} 在可见区`,out.map(p=>`${p.text||'·'}@${p.center}`).join('；'));
+    // A full label's centre must be the label itself; a label shrunk to a dot may sit under others, never on top of
+    // a time (live 2026-12-10, 390 wide: 周庄's dot covered 同里's "1小时41分").
     const bad=m.pins.filter(p=>p.inMap&&!p.hit);
     if(bad.length)add('d 标签没被压住',`${bad.length} 个被压住`,bad.map(p=>`${p.text||'·'} 被 ${p.by}`).join('；'));
     if(!m.compact)for(const [s,t] of Object.entries(m.tools))if(!(t.visible&&t.hit))add('f 缩放和“显示全部地点”可点',t.visible?`中心被 ${t.by} 挡住`:'不可见',s);

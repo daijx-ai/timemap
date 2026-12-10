@@ -70,22 +70,24 @@ test('plan refuses without an origin and reports when nothing could be verified'
   await assert.rejects(()=>planSpots({amap:empty,llm:fakeLlm({candidates:[{spot:'虚构',city:'无锡'}]}),origin:shanghai,prefs,now:'2099-09-23T10:00'}),{code:'NO_SPOTS'});
 });
 
-test('finish gives weather for the top places, a short summary and at most three directions',async()=>{
+test('finish gives weather for every timed place, a short summary and at most three directions',async()=>{
   const mcp={calls:0,async weather(){this.calls++;return {days:[{date:'2099-09-26',day:'晴',night:'晴',high:'20',low:'10'},{date:'2099-10-30',day:'雨',night:'雨',high:'1',low:'0'}]};}};
   const llm=fakeLlm({},{summary:'灵山大佛直线 130 公里，高铁加打车 2 小时就到',directions:[{label:'🏯 更震撼的',intent:'更大的地标'},{label:'🌿 人少',intent:'冷门山水'},{label:'🚗 自驾',intent:'自驾更快'},{label:'多余',intent:'x'}]});
   const input={origin:shanghai,departure:'2099-09-26T08:00',returnAt:'2099-09-27T18:00'};
   const places=Array.from({length:5},(_,i)=>({name:'景点'+i,city:'无锡',adcode:'320200',oneWayMinutes:i===4?null:100+i,oneWayText:'1小时40分',fits:true}));
   const r=await finishSpots({mcp,llm,input,prefs,round:{liked:['景点0']},places});
-  assert.equal(mcp.calls,3);assert.equal(r.weather[0].days.length,1);assert.equal(r.directions.length,3);assert.ok(r.summary.length<=60);
+  assert.equal(mcp.calls,1,'five places in one area need one forecast');assert.equal(r.weather.length,4);assert.equal(r.weather[0].days.length,1);assert.equal(r.directions.length,3);assert.ok(r.summary.length<=60);
   await assert.rejects(()=>finishSpots({mcp,llm,input,prefs,round:{},places:[]}));
   assert.ok(MAX_SPOTS<=6);
 });
 
 // New regressions deliberately exercise only closed providers, including the pre-v0.8 baseline.
 function categoryAmap(rows){const a=fakeAmap();a.calls=[];a.placeText=async q=>{a.calls.push(q);return {pois:rows.filter(p=>q.keywords===p.name||q.keywords==='寺'&&/寺|洞/.test(p.name)||q.keywords==='历史文化街区'&&/街/.test(p.name)||q.keywords==='景区'&&p.level)};};return a;}
-const row=(name,extra={})=>({...pois['乌镇西栅'],name,id:name,cityname:'嘉兴',citycode:'0573',adcode:'330400',location:'120.75,30.75',typecode:'110200',level:null,rating:4.8,tags:[],...extra});
+// Each row is its own place 2.4 km from the previous one: places closer than 2 km count as one (same-place check).
+let rowSeq=0;
+const row=(name,extra={})=>({...pois['乌镇西栅'],name,id:name,cityname:'嘉兴',citycode:'0573',adcode:'330400',location:`${(120.4+(rowSeq++%20)*0.025).toFixed(3)},30.75`,typecode:'110200',level:null,rating:4.8,tags:[],...extra});
 const planArgs=(amap,llm,extra={})=>({amap,llm,origin:shanghai,prefs:{...prefs,styles:['temple']},round:{},now:'2099-09-23T10:00',...extra});
-const finishArgs=(extra={})=>({mcp:{async weather(){return {days:[]};}},llm:fakeLlm({},{}),input:{origin:shanghai,departure:'2027-01-02T08:00',returnAt:'2027-01-03T18:00'},prefs,round:{},places:[{name:'圆觉洞',oneWayMinutes:110,oneWayText:'1小时50分',straightKm:160,fits:true,contrast:true,style:'temple'}],...extra});
+const finishArgs=(extra={})=>({mcp:{async weather(){return {days:[]};}},llm:fakeLlm({},{}),input:{origin:shanghai,departure:'2027-01-02T08:00',returnAt:'2027-01-03T18:00'},prefs,round:{},places:[{name:'圆觉洞',city:'嘉兴',adcode:'330400',oneWayMinutes:110,oneWayText:'1小时50分',straightKm:160,fits:true,contrast:true,style:'temple'}],...extra});
 
 test('temple drops 三星堆 museum but retains 圆觉洞',async()=>{
  const amap=categoryAmap([row('三星堆',{typecode:'140100'}),row('圆觉洞',{tags:['景区','春节周边']})]);
@@ -93,7 +95,7 @@ test('temple drops 三星堆 museum but retains 圆觉洞',async()=>{
  assert.deepEqual(r.spots.map(p=>p.spot.name),['圆觉洞']);assert.ok(r.checked.dropped.some(p=>p.name==='三星堆'&&p.reason.startsWith('风格不符')));
 });
 test('classic+food fills the food quota separately even after four classic proposals',async()=>{
- const rows=[1,2,3,4,5,6].map(i=>row('名胜'+i+'古镇',{level:'5A'})).concat([['无锡','0510','120.31,31.49'],['无锡','0510','120.32,31.50'],['杭州','0571','120.15,30.27']].map(([cityname,citycode,location],i)=>row('美食街'+(i+1),{typecode:'061000',tags:['特色街区'],cityname,citycode,location})));
+ const rows=[1,2,3,4,5,6].map(i=>row('名胜'+i+'古镇',{level:'5A'})).concat([['无锡','0510','120.31,31.49'],['无锡','0510','120.35,31.52'],['杭州','0571','120.15,30.27']].map(([cityname,citycode,location],i)=>row('美食街'+(i+1),{typecode:'061000',tags:['特色街区'],cityname,citycode,location})));
  const amap=categoryAmap(rows),r=await planSpots(planArgs(amap,fakeLlm({candidates:rows.slice(0,6).map(p=>({spot:p.name,city:'嘉兴',style:'classic'}))}),{prefs:{...prefs,styles:['classic','food']}}));
  assert.ok(amap.calls.some(q=>q.keywords==='历史文化街区'));assert.equal(r.spots.filter(p=>p.style==='food').length,3);assert.equal(r.checked.filled,3);
 });
@@ -125,10 +127,10 @@ test('outside forecast keeps the last two days with departure and partial marker
  const r=await finishSpots(finishArgs({mcp:{async weather(){return {days};}}}));
  assert.equal(r.weather[0].days.length,2);assert.equal(r.weather[0].days[0].date,'2026-12-30');assert.equal(r.weather[0].outside,true);assert.equal(r.weather[0].departure,'2027-01-02');assert.equal(r.weather[0].partial,true);
 });
-test('finish overlaps 100 ms model and weather calls',async()=>{
- const delay=()=>new Promise(r=>setTimeout(r,100)),start=performance.now();
- await finishSpots(finishArgs({llm:{async chat(){await delay();return {};}},mcp:{async weather(){await delay();return {days:[]};}}}));
- assert.ok(performance.now()-start<200);
+test('finish waits only for weather, never for the model',async()=>{
+ const delay=()=>new Promise(r=>setTimeout(r,100)),start=performance.now();let asked=0;
+ await finishSpots(finishArgs({llm:{async chat(){asked++;await new Promise(r=>setTimeout(r,1000));return {};}},mcp:{async weather(){await delay();return {days:[]};}}}));
+ assert.ok(performance.now()-start<500);assert.equal(asked,0);
 });
 test('direction ids exclude no-effect modes and limits, repair invalid and duplicate ids',async()=>{
  const r=await finishSpots(finishArgs({prefs:{...prefs,hours:2,mode:'rail'},llm:fakeLlm({},{ids:['nearer','rail','invalid','quiet','quiet']})}));
@@ -152,8 +154,8 @@ test('first profile empty, missing AI style stays unmarked, and observed round s
  assert.equal(second.code,'NO_SPOTS');
 });
 test('finish excludes rejected aliases from summary and weather and adds actual departure rain',async()=>{
- const calls=[];const r=await finishSpots(finishArgs({round:{rejected:[{name:'换掉',amapName:'别名'}]},places:[{name:'别名',oneWayMinutes:10,oneWayText:'10分',fits:true},{name:'圆觉洞',oneWayMinutes:110,oneWayText:'1小时50分',fits:true,contrast:false}],mcp:{async weather(c,opt){calls.push(opt);return {days:[{date:'2027-01-02',day:'小雨',night:'中雨'}]};}},llm:{async chat(messages,opt){assert.equal(opt.timeoutMs,10000);const f=JSON.parse(messages[1].content);assert.equal(f.hero.name,'圆觉洞');assert.deepEqual(f.tripDates,{departure:'2027-01-02T08:00',returnAt:'2027-01-03T18:00'});return {summary:'圆觉洞其实1小时50分就到'};}}}));
- assert.equal(calls.length,1);assert.equal(calls[0].timeoutMs,6000);assert.match(r.summary,/出发当天 01-02 小雨转中雨/);assert.doesNotMatch(r.summary,/其实|就到|别名/);
+ const calls=[];const r=await finishSpots(finishArgs({round:{rejected:[{name:'换掉',amapName:'别名'}]},places:[{name:'别名',city:'甲',oneWayMinutes:10,oneWayText:'10分',fits:true},{name:'圆觉洞',city:'乙',oneWayMinutes:110,oneWayText:'1小时50分',fits:true,contrast:false}],mcp:{async weather(c,opt){calls.push(opt);return {days:[{date:'2027-01-02',day:'小雨',night:'中雨'}]};}}}));
+ assert.equal(calls.length,1);assert.equal(calls[0].timeoutMs,6000);assert.equal(r.summary,'圆觉洞单程1小时50分，在3小时内；出发当天 01-02 小雨转中雨，注意安排');assert.doesNotMatch(r.summary,/其实|就到|别名/);
 });
 test('style hard checks cover museum exceptions, temple exclusion, food towns and town coexistence',()=>{
  assert.equal(STYLES.museum.accept(row('遗址公园')),true);assert.equal(STYLES.museum.accept(row('普通山')),false);
@@ -173,7 +175,7 @@ test('provider timeout overrides are per request and leave defaults unchanged',a
 test('prompt carries measured feedback and budget, and removes contrast priority after a weak round',async()=>{
  const llm=fakeLlm({candidates:[{spot:'灵山大佛',city:'无锡'}]});
  await planSpots(planArgs(fakeAmap(),llm,{prefs:{...prefs,mode:'rail'},round:{number:2,liked:[{name:'杨柳青古镇',city:'天津',straightKm:101,minutes:148}],rejected:['正定古城'],lastRound:[{name:'旧景点',straightKm:100,minutes:100,fits:true}]}}));
- const prompt=llm.seen[0][0].content;assert.match(prompt,/杨柳青古镇（天津，101km，单程约 2小时28分）/);assert.match(prompt,/含周边 5 公里内景点/);assert.match(prompt,/自驾车程 ≤150 分钟/);assert.match(prompt,/车次本身 ≤90 分钟/);assert.match(prompt,/station 必须是火车站名/);assert.doesNotMatch(prompt,/优先“直线距离看着远/);
+ const prompt=llm.seen[0][0].content;assert.match(prompt,/杨柳青古镇（天津，101km，单程约 2小时28分）/);assert.match(prompt,/含周边 5 公里内景点/);assert.match(prompt,/自驾车程 ≤180 分钟/);assert.doesNotMatch(prompt,/出发准备/);assert.match(prompt,/车次本身 ≤90 分钟/);assert.match(prompt,/station 必须是火车站名/);assert.doesNotMatch(prompt,/优先“直线距离看着远/);
 });
 test('weather calls stagger by 350 ms and retain failed items without losing the summary',async()=>{
  const starts=[];const places=[0,1,2].map(i=>({name:'寺'+i,city:'城'+i,oneWayMinutes:100+i,oneWayText:'1小时40分',fits:true}));
@@ -195,7 +197,7 @@ test('places within 30 km of the origin are dropped as in-town outings',async()=
 });
 test('a third place from one city is used only to reach four',async()=>{
  const other=(name,city,code,loc)=>row(name,{cityname:city,citycode:code,location:loc});
- const rows=[row('甲寺'),row('乙寺'),row('丙寺'),other('丁寺','无锡','0510','120.31,31.49'),other('戊寺','无锡','0510','120.32,31.50'),other('己寺','杭州','0571','120.15,30.27')];
+ const rows=[row('甲寺'),row('乙寺'),row('丙寺'),other('丁寺','无锡','0510','120.31,31.49'),other('戊寺','无锡','0510','120.35,31.52'),other('己寺','杭州','0571','120.15,30.27')];
  const r=await planSpots(planArgs(categoryAmap(rows),fakeLlm({candidates:rows.map(p=>({spot:p.name,city:p.cityname,style:'temple'}))})));
  assert.deepEqual(r.spots.map(p=>p.spot.name),['甲寺','乙寺','丁寺','戊寺','己寺']);
  const same=['子寺','丑寺','寅寺','卯寺','辰寺'].map(n=>row(n));
@@ -207,12 +209,95 @@ test('food rejects any 古镇 or 古村 name unless 古镇水乡 is also chosen'
  assert.equal(STYLES.food.accept(row('苏州同里古镇旅游区'),'food',['food','town']),true);
  assert.equal(STYLES.food.accept(row('平江路历史街区'),'food',['food']),true);
 });
-test('display names drop scenic suffixes and a leading city name',()=>{
- assert.equal(displayName('苏州同里古镇旅游区','苏州市'),'同里古镇');assert.equal(displayName('舟山普陀山风景区','舟山市'),'普陀山');
- assert.equal(displayName('杭州西湖风景名胜区','杭州市'),'西湖');assert.equal(displayName('灵山胜境','无锡市'),'灵山胜境');assert.equal(displayName('景区','无锡市'),'景区');
+// Live 2026-12-10: dropping the leading city turned 乐山大佛, 开封城墙 and 唐山南湖旅游景区 into 大佛, 城墙 and 南湖.
+// Only the scenic suffix goes; the AI's own short name (同里古镇, 西湖) is used when AMap's name contains it.
+test('display names drop only scenic suffixes and keep a leading city name',()=>{
+ for(const [name,city,want] of [['乐山大佛','乐山市','乐山大佛'],['开封城墙','开封市','开封城墙'],['洛阳古墓博物馆','洛阳市','洛阳古墓博物馆'],['唐山南湖旅游景区','唐山市','唐山南湖'],['黄山风景区','黄山市','黄山'],
+  ['丽江古城','丽江市','丽江古城'],['大同古城','大同市','大同古城'],['西安城墙','西安市','西安城墙'],['天津之眼','天津市','天津之眼'],['苏州博物馆','苏州市','苏州博物馆'],['南京博物院','南京市','南京博物院'],['嘉峪关关城','嘉峪关市','嘉峪关关城'],
+  ['苏州同里古镇旅游区','苏州市','苏州同里古镇'],['杭州西湖风景名胜区','杭州市','杭州西湖'],['舟山普陀山风景区','舟山市','舟山普陀山'],['灵山胜境','无锡市','灵山胜境'],['景区','无锡市','景区']])assert.equal(displayName(name,city),want,name);
+});
+test('card names use the AI short name only when AMap names it longer',async()=>{
+ const rows=[row('苏州同里古镇旅游区',{cityname:'苏州市',citycode:'0512',location:'120.72,31.16'}),row('乐山大佛',{cityname:'乐山市',citycode:'0833',location:'120.50,31.50'})];
+ const amap=fakeAmap();amap.placeText=async q=>({pois:rows.filter(p=>p.name.includes(q.keywords)||q.keywords.includes(p.name))});
+ const r=await planSpots(planArgs(amap,fakeLlm({candidates:[{spot:'同里古镇',city:'苏州'},{spot:'乐山大佛',city:'乐山'}]}),{prefs}));
+ assert.deepEqual(r.spots.map(x=>x.spot.name),['同里古镇','乐山大佛']);assert.deepEqual(r.spots.map(x=>x.spot.amapName),['苏州同里古镇旅游区','乐山大佛']);
 });
 test('rain note follows the summary without doubled punctuation',async()=>{
  const r=await finishSpots(finishArgs({mcp:{async weather(){return {days:[{date:'2027-01-02',day:'小雨',night:'小雨'}]};}},llm:fakeLlm({},{summary:'圆觉洞直线160公里，1小时50分就到。'})}));
  assert.doesNotMatch(r.summary,/。；/);assert.match(r.summary,/1小时50分就到；出发当天 01-02 小雨/);
 });
 
+
+// ---- 0.8 fix round (live runs 2026-12-10, scratchpad/live/run-*.json) ----
+// Live bj/sh: the model, given weather:null, wrote “出发当天天气未知” while the cards showed a forecast.
+test('the summary never talks about weather and the model is not asked to write it',async()=>{
+ let asked=0;const llm={async chat(){asked++;return {summary:'圆觉洞单程1小时50分，出发当天天气未知，建议出发前再确认',ids:[]};}};
+ const r=await finishSpots(finishArgs({llm,mcp:{async weather(){return {days:[{date:'2027-01-02',day:'阴',night:'晴',high:'5',low:'-3'}]};}}}));
+ assert.doesNotMatch(r.summary,/天气未知|天气不明/);assert.equal(asked,0);assert.equal(r.weather[0].days[0].date,'2027-01-02');
+});
+test('every place with a time gets weather, one request per area',async()=>{
+ const calls=[];const places=['甲','乙','丙','丁','戊','己'].map((n,i)=>({name:n,adcode:i<3?'320200':'330400',city:i<3?'无锡':'嘉兴',oneWayMinutes:100+i,oneWayText:`1小时${40+i}分`,fits:true}));
+ const r=await finishSpots(finishArgs({places,mcp:{async weather(c){calls.push(c);return {days:[{date:'2027-01-02',day:'晴',night:'晴'}]};}}}));
+ assert.equal(r.weather.length,6);assert.ok(r.weather.every(w=>w.days.length===1));assert.deepEqual(calls.sort(),['320200','330400']);
+});
+// Live 成都: “罗汉寺，单程1小时5分” led while 5A 乐山大佛 (1小时53分) was in the same round.
+test('without a contrast the summary leads with the most notable place, not the nearest',async()=>{
+ const places=[{name:'罗汉寺',oneWayMinutes:65,oneWayText:'1小时5分',straightKm:54,fits:true,rating:4.5,level:null},{name:'乐山大佛',oneWayMinutes:113,oneWayText:'1小时53分',straightKm:127,fits:true,rating:4.8,level:'5A'}];
+ const r=await finishSpots(finishArgs({prefs:{...prefs,hours:2},places}));
+ assert.equal(r.summary,'乐山大佛（5A）单程1小时53分，在2小时内');
+});
+test('a contrast summary always carries the straight-line distance, and a 5A contrast place leads',async()=>{
+ const places=[{name:'商都遗址博物院',straightKm:437,oneWayMinutes:227,oneWayText:'3小时47分',fits:true,contrast:true,level:null},{name:'龙门石窟',straightKm:325,oneWayMinutes:200,oneWayText:'3小时20分',fits:true,contrast:true,level:'5A'}];
+ const r=await finishSpots(finishArgs({prefs:{...prefs,hours:5},places,llm:fakeLlm({},{summary:'商都遗址博物院，单程3小时47分'})}));
+ assert.equal(r.summary,'龙门石窟直线325公里，3小时20分就到');
+});
+test('a mode button that would change nothing is not offered, and rail reads 优先高铁',async()=>{
+ const drive=[0,1,2].map(i=>({name:'驾'+i,city:'城'+i,oneWayMinutes:90+i,oneWayText:`1小时${30+i}分`,fits:true,mode:'drive'}));
+ const a=await finishSpots(finishArgs({places:drive,llm:fakeLlm({},{ids:['drive','rail','quiet']})}));
+ assert.ok(!a.directions.some(d=>d.id==='drive'),a.directions.map(d=>d.id).join());
+ const rail=[0,1,2].map(i=>({name:'铁'+i,city:'城'+i,oneWayMinutes:90+i,oneWayText:`1小时${30+i}分`,fits:true,mode:'transit',rail:true}));
+ const b=await finishSpots(finishArgs({places:rail,llm:fakeLlm({},{ids:['rail','drive','quiet']})}));
+ assert.ok(!b.directions.some(d=>d.id==='rail'),b.directions.map(d=>d.id).join());
+ for(const d of [...a.directions,...b.directions])assert.doesNotMatch(d.label,/只看高铁/);
+ const r=a.directions.find(d=>d.id==='rail');if(r)assert.equal(r.label,'优先高铁');
+});
+// Live 上海: 河坊街 (AI) and 清河坊历史文化特色街区 (AMap fill) were 0.08 km apart in one round.
+const hz=(name,location,extra={})=>row(name,{cityname:'杭州',citycode:'0571',adcode:'330100',location,typecode:'061000',tags:['特色街区'],...extra});
+test('one place is not recommended twice in a round',async()=>{
+ const rows=[hz('河坊街景区','120.169895,30.240584'),hz('清河坊历史文化特色街区','120.169899,30.239827')];
+ const food={...prefs,styles:['food']};
+ const r=await planSpots(planArgs(categoryAmap(rows),fakeLlm({candidates:[{spot:'河坊街景区',city:'杭州',style:'food',highlight:'定胜糕'}]}),{prefs:food}));
+ assert.deepEqual(r.spots.map(x=>x.spot.amapName),['河坊街景区'],'the AMap fill skips a place 2 km from a picked one');
+ const r2=await planSpots(planArgs(categoryAmap(rows),fakeLlm({candidates:[{spot:'河坊街景区',city:'杭州',style:'food'},{spot:'清河坊历史文化特色街区',city:'杭州',style:'food'}]}),{prefs:food}));
+ assert.equal(r2.spots.length,1);assert.ok(r2.checked.dropped.some(d=>d.name==='清河坊历史文化特色街区'&&d.reason==='和 河坊街 是同一处'),JSON.stringify(r2.checked.dropped));
+ // 避暑山庄 and 普宁寺 are 2.7 km apart: two places.
+ const two=[hz('甲街','120.169895,30.240584'),hz('乙街','120.197900,30.240584')];
+ const r3=await planSpots(planArgs(categoryAmap(two),fakeLlm({candidates:[{spot:'甲街',city:'杭州',style:'food'},{spot:'乙街',city:'杭州',style:'food'}]}),{prefs:food}));
+ assert.equal(r3.spots.length,2);
+});
+// Live 广州: 罗浮山 had the 5A badge and the AI text “4A级国家风景名胜区”.
+test('the AI highlight never states an A level; world heritage stays',async()=>{
+ const rows=[row('罗浮山',{level:'5A'}),row('丹霞山',{level:'5A',location:'120.80,30.80'})];
+ const llm=fakeLlm({candidates:[{spot:'罗浮山',city:'嘉兴',highlight:'道教名山，4A级国家风景名胜区'},{spot:'丹霞山',city:'嘉兴',highlight:'世界自然遗产，丹霞地貌命名地'}]});
+ const r=await planSpots(planArgs(categoryAmap(rows),llm,{prefs}));
+ assert.equal(r.spots.find(x=>x.spot.name==='罗浮山').highlight,'道教名山');assert.equal(r.spots.find(x=>x.spot.name==='丹霞山').highlight,'世界自然遗产，丹霞地貌命名地');
+ assert.match(llm.seen[0][0].content,/不写 A 级等级/);
+});
+test('round memory keeps the most recent 40 places',()=>{
+ const shown=Array.from({length:42},(_,i)=>`R${Math.floor(i/6)+1}-${i%6+1}`),r=cleanRound({shown});
+ assert.equal(r.shown.length,40);assert.ok(r.shown.includes('R7-6')&&r.shown.includes('R7-5'));assert.ok(!r.shown.includes('R1-1'));
+});
+// The check log must add up: AI proposals = kept (without AMap fills) + removed.
+const balanced=c=>c.proposed===(c.kept-c.filled)+c.dropped.length;
+test('the check log accounts for every AI proposal',async()=>{
+ const at=(n,city,code,loc)=>row(n,{cityname:city,citycode:code,location:loc});
+ const seven=[at('甲寺','嘉兴','0573','120.75,30.75'),at('乙寺','嘉兴','0573','120.70,30.70'),at('丙寺','嘉兴','0573','120.65,30.65'),at('丁寺','嘉兴','0573','120.60,30.60'),at('戊寺','无锡','0510','120.31,31.49'),at('己寺','杭州','0571','120.15,30.27'),at('庚寺','湖州','0572','120.10,30.87')];
+ const a=await planSpots(planArgs(categoryAmap(seven),fakeLlm({candidates:seven.map(p=>({spot:p.name,city:p.cityname,style:'temple'}))})));
+ assert.ok(balanced(a.checked),JSON.stringify(a.checked));
+ const fill=[at('甲寺','嘉兴','0573','120.75,30.75'),at('低分寺','嘉兴','0573','120.60,30.60',{rating:4.4})];fill[1].rating=4.4;
+ const b=await planSpots(planArgs(categoryAmap(fill),fakeLlm({candidates:[{spot:'甲寺',city:'嘉兴',style:'temple'}]})));
+ assert.ok(balanced(b.checked),JSON.stringify(b.checked));
+ const spread=['0571','0572','0573','0574','0575','0576','0577'].map((code,i)=>at('寺'+i,'城'+i,code,`${120+i*0.08},31.0`));
+ const c=await planSpots(planArgs(categoryAmap(spread),fakeLlm({candidates:spread.map(p=>({spot:p.name,city:p.cityname,style:'temple'}))}),{prefs:{...prefs,styles:['temple']}}));
+ assert.equal(c.spots.length,6);assert.ok(balanced(c.checked),JSON.stringify(c.checked));
+});

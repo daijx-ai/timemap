@@ -107,17 +107,18 @@ test('verifySpot returns null for no results and ordinary provider errors',async
 });
 
 test('findSpots uses supplied style config, drops junk, low ratings, sub-spots and unrelated names, then ranks',async()=>{
-  const a=places([poi({name:'普通',level:null,rating:4.9}),poi({name:'重点',rating:4.1}),poi({name:'重点',rating:4.9}),poi({name:'排除'}),poi({name:'灵山停车场'}),poi({name:'坏坐标',location:'bad'}),poi({name:'国家景点',level:null,rank:'国家级',rating:4.5})]);
+  // Each place has its own position: places within 2 km of one already chosen count as the same place.
+  const a=places([poi({name:'普通',level:null,rating:4.9,location:'120.20,31.40'}),poi({name:'重点',rating:4.1,location:'120.24,31.40'}),poi({name:'重点',rating:4.9,location:'120.28,31.40'}),poi({name:'排除',location:'120.32,31.40'}),poi({name:'灵山停车场',location:'120.36,31.40'}),poi({name:'坏坐标',location:'bad'}),poi({name:'国家景点',level:null,rank:'国家级',rating:4.5,location:'120.40,31.40'})]);
   const r=await findSpots(a,{city:'无锡',style:'test',styles,limit:2,exclude:['排除']});
   assert.deepEqual(r.map(p=>p.name),['重点','国家景点']);assert.equal(r[0].rating,4.9);assert.deepEqual(a.calls,[{keywords:'测试关键字',types:'测试类型',region:'无锡',pageSize:25}]);
-  const b=places([poi({name:'灵山胜境'}),poi({name:'灵山胜境-灵山大佛'}),poi({name:'太湖鼋头渚',level:'5A'}),poi({name:'惠山古镇',level:'5A'})]);
+  const b=places([poi({name:'灵山胜境',location:'120.10,31.43'}),poi({name:'灵山胜境-灵山大佛',location:'120.11,31.43'}),poi({name:'太湖鼋头渚',level:'5A',location:'120.22,31.52'}),poi({name:'惠山古镇',level:'5A',location:'120.28,31.58'})]);
   const towns=await findSpots(b,{city:'无锡',style:'town',styles:{town:{keywords:'古镇',types:'110000',must:/古镇/}}});
   assert.deepEqual(towns.map(p=>p.name),['惠山古镇']);
   const all=await findSpots(b,{city:'无锡',style:'test',styles,limit:5});assert.ok(!all.some(p=>p.name==='灵山胜境-灵山大佛'));
 });
 
 test('findSpots defaults to three, skips invalid coordinates, and handles empty configuration and ordinary errors',async()=>{
-  const a=places(Array.from({length:5},(_,i)=>poi({name:'景点'+i,citycode:'',adcode:''})));
+  const a=places(Array.from({length:5},(_,i)=>poi({name:'景点'+i,citycode:'',adcode:'',location:`${120.2+i*0.05},31.4`})));
   const r=await findSpots(a,{city:'无锡',style:'test',styles});assert.equal(r.length,3);assert.ok(r.every(p=>p.citycode==='0510'));
   assert.deepEqual(await findSpots(a,{city:'无锡',style:'unknown',styles}),[]);assert.deepEqual(await findSpots(a,{city:'无锡',style:'test',styles,limit:0}),[]);assert.equal(a.calls.length,1);
   assert.deepEqual(await findSpots({placeText:async()=>{throw Error('down');}},{city:'无锡',style:'test',styles}),[]);
@@ -271,16 +272,19 @@ test('C7: buffers only apply to rail; direct bus paths and routes are trimmed',a
   assert.equal(out.transit.seconds,26700);assert.equal(out.transit.bufferSeconds,0);assert.equal(out.transit.slow,true);assert.deepEqual(out.transit.trains,[]);
   assert.equal(out.drive.seconds,4570);assert.equal(out.drive.bufferSeconds,0);assert.equal(out.transit.routes.length,1);assert.equal(out.transit.routes[0].duration,26700);assert.equal(out.transit.routes[0].legs[0].path.length,200);
 });
-for(const [name,taxiSeconds,km,seconds,ferry] of [['涠洲岛',30840,622.9,52081,true],['普陀山',10260,288.6,17539,false]])test('C7: island plausibility '+name,async()=>{
+// A very slow route only says the time is rough: 泸沽湖, 雨崩 and 丙中洛 are all land routes slower than 涠洲岛
+// (live 2026-12-10), so nothing here proves a boat. AMap's real times are kept (no more “要坐船” claim).
+for(const [name,taxiSeconds,km,seconds,slow] of [['涠洲岛',30840,622.9,52081,true],['普陀山',10260,288.6,17539,false]])test('C7: very slow route check '+name,async()=>{
   const route=bus(60000,{legs:[{mode:'出租车',duration:taxiSeconds}]});
   const out=await evaluateSpot(fake({routes:()=>[route],drive:()=>({duration:seconds,distance:km*1000})}),input,spot);
-  assert.equal(out.suspect==='ferry',ferry);if(ferry){assert.equal(out.fastest,null);assert.equal(out.fastSeconds,null);assert.equal(out.fits,false);assert.ok(out.transit);assert.ok(out.drive);}
+  assert.equal(out.suspect==='slow-route',slow);assert.notEqual(out.suspect,'ferry');
+  if(slow){assert.equal(out.fastest,'drive');assert.equal(out.fastSeconds,seconds);assert.equal(out.fits,false);assert.ok(out.transit);assert.ok(out.drive);}
 });
-test('C7: slow mountain roads (about 55 km/h, like 四姑娘山) are not flagged as ferry',async()=>{
+test('C7: slow mountain roads (about 55 km/h, like 四姑娘山) are not flagged',async()=>{
   const out=await evaluateSpot(fake({drive:()=>({duration:14400,distance:220000})}),input,spot);assert.equal(out.suspect,undefined);assert.equal(out.fastest,'drive');
 });
-test('C7: implausible driving speed alone flags ferry',async()=>{
-  const out=await evaluateSpot(fake({drive:()=>({duration:20000,distance:250000})}),input,spot);assert.equal(out.suspect,'ferry');assert.equal(out.fastSeconds,null);
+test('C7: a long drive under 50 km/h is marked rough but keeps its real time (西昌→泸沽湖 271 km, 6小时20分)',async()=>{
+  const out=await evaluateSpot(fake({drive:()=>({duration:22800,distance:271000})}),input,spot);assert.equal(out.suspect,'slow-route');assert.equal(out.fastSeconds,22800);assert.equal(out.fastest,'drive');
 });
 test('C7: stationHint searches only without rail and carries city codes',async()=>{
   const a=fake({routes:(o,d)=>d.name===station.name?[rail(1800)]:[bus(20000)],drive:()=>({duration:300})});
@@ -354,4 +358,40 @@ test('C7: Web API leg and return expose the route contract with a closed provide
 test('C7: toSpot cannot emit administrative classifications as a level',()=>{
   for(const level of ['国家级','省级','国家级景点','3A'])assert.equal(toSpot(poi({level})).level,null);
   for(const level of ['5A','世界遗产','4A'])assert.equal(toSpot(poi({level})).level,level);
+});
+
+// ---- 0.8 fix round ----
+// Live 成都→三苏祠 (C5659): 135 min including the 30-minute station allowance against a 68-minute drive was flagged
+// slow, so “优先高铁” silently showed the car. The allowance is not part of the comparison.
+test('slow is judged on the rail time without the station allowance',async()=>{
+  const near=await evaluateSpot(fake({routes:()=>[rail(6300)],drive:()=>({duration:4082,distance:81000})}),input,spot);
+  assert.equal(near.transit.seconds,8100);assert.equal(near.transit.slow,false);
+  const far=await evaluateSpot(fake({routes:()=>[rail(9000)],drive:()=>({duration:4000,distance:81000})}),input,spot);
+  assert.equal(far.transit.slow,true,'9000 s of train against 4000 s by car is still slow');
+});
+// Live 北京→普宁寺: G153 to 承德南, then 55 minutes of bus to the hinted 承德站 were shown as “候车 94 分”.
+test('legs after the train on the way to the hinted station are reported, not counted as waiting',async()=>{
+  const legs=[{mode:'步行',duration:600},{mode:'铁路',name:'G153',from:'北京朝阳',to:'承德南',toLocation:'117.9,40.9',duration:2940,seats:[]},{mode:'公交',name:'67路',duration:3300}];
+  const a=fake({routes:(o,d)=>d.name===station.name?[rail(8840,{legs})]:[bus(20000)],drive:(o,d)=>o.name===station.name?{duration:1200,distance:10000}:{duration:20000,distance:300000}});
+  a.search=async()=>({points:[{...station,typecode:'150200'}]});
+  const r=await evaluateSpot(a,input,spot,{stationHint:'无锡站'});
+  assert.equal(r.transit.via,'station');assert.equal(r.transit.afterSeconds,3300);
+  assert.equal(r.transit.railSeconds-r.transit.accessSeconds-r.transit.railLeg.seconds-r.transit.afterSeconds,2000,'the real wait');
+});
+test('legs after the train are not reported when the station route stops at the arrival station',async()=>{
+  const direct=rail(20000,{legs:[{mode:'铁路',name:'Z196',to:'无锡',toLocation:station.location,duration:10000,seats:[]},{mode:'公交',duration:8000}]});
+  const fast=rail(7200,{legs:[{mode:'步行',duration:300},{mode:'铁路',name:'G7002',from:'上海虹桥',to:'无锡',duration:3000,seats:[]}]});
+  const r=await evaluateSpot(fake({routes:(o,d)=>d.name===station.name?[fast]:[direct],drive:()=>({duration:1000,distance:100000})}),input,spot);
+  assert.equal(r.transit.afterSeconds,0);
+  const prefix=rail(8000,{legs:[{mode:'步行',duration:200},{mode:'铁路',name:'G_FAST',from:'起站',to:'无锡',toLocation:station.location,duration:3000,seats:[]},{mode:'公交',duration:4000}]});
+  const p=await evaluateSpot(fake({routes:(o,d)=>[d.name===station.name?rail(9000):prefix],drive:()=>({duration:100})}),input,spot);
+  assert.equal(p.transit.railSeconds,4000);assert.equal(p.transit.afterSeconds,0,'the bus after the train is outside railSeconds');
+});
+
+test('findSpots skips places within 2 km of picked ones and of each other, and fills the slot with the next',async()=>{
+  const a=places([poi({name:'河坊街景区',location:'120.169895,30.240584',level:'4A'}),poi({name:'清河坊历史文化特色街区',location:'120.169899,30.239827',level:'4A'}),poi({name:'南宋御街',location:'120.169000,30.210000',level:null,rating:4.6}),poi({name:'小河直街',location:'120.150000,30.300000',level:null,rating:4.5})]);
+  const r=await findSpots(a,{city:'杭州',style:'test',styles,limit:2,near:['120.169895,30.240584']});
+  assert.deepEqual(r.map(x=>x.name),['南宋御街','小河直街']);
+  const both=await findSpots(a,{city:'杭州',style:'test',styles,limit:2});
+  assert.deepEqual(both.map(x=>x.name),['河坊街景区','南宋御街'],'清河坊 is 0.08 km from 河坊街');
 });

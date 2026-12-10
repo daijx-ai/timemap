@@ -158,7 +158,7 @@ details.direct{margin-top:6px;border-top:1px solid var(--line);padding-top:4px}d
 .headline .over{font-size:11px;color:#b4461b;background:#fdeee8;padding:1px 6px;border-radius:8px}
 .compare{margin:2px 0;font-size:11px;color:#5d6878;line-height:1.5}
 .highlight{margin:3px 0 0;font-size:12px;color:#334155}
-.weather{display:block;margin:3px 0 0;font-size:11px;color:#5d6878;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.weather .icon{width:13px;height:13px;color:#8a95a2;margin-right:5px;vertical-align:-2px}
+.weather{display:block;margin:3px 0 0;font-size:11px;line-height:1.5;color:#5d6878}.weather .wday{white-space:nowrap}.weather .icon{width:13px;height:13px;color:#8a95a2;margin-right:5px;vertical-align:-2px}
 .spot-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
 .spot-actions>button{min-height:30px;padding:3px 10px;font-size:12px;border:1px solid #dbe3ef;border-radius:15px;background:white;color:#43506a}
 .spot-actions>button.on{border-color:#16855f;background:#e9f7f0;color:#16855f;font-weight:600}
@@ -364,8 +364,11 @@ details.over-group>summary::before{content:"";width:10px;height:10px;border-radi
 details.check-log{margin:0 0 10px;font-size:12px;color:var(--muted)}
 details.check-log>summary{cursor:pointer;color:#43506a;width:max-content;max-width:100%}
 details.check-log ul{margin:6px 0 0;padding-left:18px;line-height:1.7}
-.headline.ferry{align-items:flex-start}
-.headline .ferry-note{font-size:12px;line-height:1.5;color:#43506a}
+.route-caveat{margin:4px 0 0;font-size:12px;line-height:1.5;color:#7a4a06}.route-caveat .icon{width:13px;height:13px;margin-right:4px;vertical-align:-2px}
+/* The last round's cards while the next one is being prepared (wide screens; compact ones show the progress). */
+#results.stale>*{opacity:.45;pointer-events:none;transition:opacity .2s}
+/* Room under the box, so it can scroll up to the top of the planner and the results show below it. */
+details.direct[open] #direct-results{min-height:min(60dvh,360px)}
 .ask-log>p.warning{background:#fff6e5;color:#8a5300}
 .saved-row p{color:var(--muted);font-size:12px}
 .saved-actions .saved-delete{margin-left:auto;color:var(--muted);background:transparent}
