@@ -94,7 +94,7 @@ export class InteractiveMap {
     // Selected route: real metro/bus/walk geometry; dashed connectors where AMap gives no shape (rail between stations).
     let last=ends?.from?ends.from.split(',').map(Number):null;
     const connect=to=>{if(last&&to&&Math.hypot(last[0]-to[0],last[1]-to[1])>0.003)this.lines.push(new AMap.Polyline({path:arc(last.join(','),to.join(','),.08),strokeColor:TIER[ends?.tier]||'#2859e8',strokeWeight:4,strokeStyle:'dashed',strokeDasharray:[12,8],strokeOpacity:.9,bubble:false,zIndex:45}));};
-    for(const leg of legs){if(!leg.path?.length)continue;const path=leg.path.map(p=>p.split(',').map(Number));connect(path[0]);this.lines.push(new AMap.Polyline({path,strokeColor:leg.mode==='步行'?'#7b8794':'#2859e8',strokeWeight:leg.mode==='步行'?3:5,strokeOpacity:.95,strokeStyle:leg.mode==='步行'?'dashed':'solid',lineJoin:'round',lineCap:'round',bubble:false,zIndex:50}));last=path.at(-1);}
+    for(const leg of legs){if(!leg.path?.length)continue;const path=leg.path.map(p=>p.split(',').map(Number));connect(path[0]);this.lines.push(new AMap.Polyline({path,strokeColor:leg.mode==='步行'?'#7b8794':'#2859e8',strokeWeight:leg.mode==='步行'?3:5,strokeOpacity:.95,strokeStyle:leg.mode==='步行'?'dashed':'solid',lineJoin:'round',lineCap:'round',bubble:false,zIndex:50}));last=path[path.length-1];}
     if(ends?.to)connect(ends.to.split(',').map(Number));
     this.map.add([...this.lines,...this.markers]);
     if(grow.length){const start=performance.now();const step=now=>{const k=Math.min(1,(now-start)/700);for(const g of grow)g.line.setPath(g.full.slice(0,Math.max(2,Math.ceil(g.full.length*k))));if(k<1)this.animation=requestAnimationFrame(step);};this.animation=requestAnimationFrame(step);}

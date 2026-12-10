@@ -1,0 +1,38 @@
+// User-path acceptance for 时间地图. Not part of `npm test` (needs a browser, network and real keys).
+// Usage: npm i --no-save playwright && node test/e2e/accept.mjs <url> <tag> <width> <height>
+// Prints a JSON report; `fit` must be empty (regression 2026-12-10: a long origin address widened the planner).
+import {chromium} from 'playwright';
+import fs from 'node:fs';
+import {fitCheck} from './fitcheck.mjs';
+// Uses an installed Playwright Chromium when present; set CHROME_PATH to override.
+const path=process.env.CHROME_PATH||undefined;
+const [url,tag,w,h]=process.argv.slice(2);const mobile=+w<=760;
+const b=await chromium.launch(path?{executablePath:path}:{});
+const ctx=await b.newContext({viewport:{width:+w,height:+h},isMobile:mobile,hasTouch:mobile});
+const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
+const R={};R.fit=[];const fit=async label=>{const bad=await p.evaluate(fitCheck);if(bad.length)R.fit.push(label+': '+bad.join('; '));};fs.mkdirSync('e2e-shots',{recursive:true});const shot=n=>p.screenshot({path:`e2e-shots/${tag}-${n}.png`});const vis=sel=>p.isVisible(sel);
+await p.goto(url);await p.waitForTimeout(4000);
+R.A_sendDisabled=await p.isDisabled('#ask-send');R.A_hint=await p.textContent('#ask-hint');await shot('1-start');await fit('start');
+// B: location permission denied
+await p.click('#ask-locate');await p.waitForSelector('#origin-alert:not([hidden])',{timeout:15000});R.B_alert=(await p.textContent('#origin-alert')).slice(0,40);R.B_focus=await p.evaluate(()=>document.activeElement?.id);await shot('2-denied');await fit('denied');
+// C: type to search
+await p.fill('#ask-origin-input','北京南站');await p.waitForSelector('#ask-origin-results button',{timeout:8000});R.C_results=await p.$$eval('#ask-origin-results button',x=>x.length);await shot('3-search');
+await p.click('#ask-origin-results button');await p.waitForSelector('#origin-chosen:not([hidden])',{timeout:8000});R.C_chosen=await p.textContent('#origin-chosen-name');R.C_sendEnabled=!(await p.isDisabled('#ask-send'));await shot('4-chosen');await fit('chosen-search');
+// D: change, then city chip
+await p.click('#origin-change');R.D_pickBack=await vis('#ask-locate');await p.click('[data-city="上海"]');await p.waitForSelector('#origin-chosen:not([hidden])');R.D_city=await p.textContent('#origin-chosen-name');await fit('city-shanghai');
+// E: map pick
+await p.click('#origin-change');await p.click('#ask-mappick');await p.waitForSelector('#pick-banner:not([hidden])');R.E_banner=await vis('#pick-banner');R.E_sheetHidden=mobile?!(await vis('#planner')):'n/a';await shot('5-picking');
+const box=await p.$('#map-sdk').then(e=>e.boundingBox());await p.mouse.click(box.x+box.width/2,box.y+box.height/2);await p.waitForSelector('#origin-chosen:not([hidden])',{timeout:10000,state:'attached'});await p.waitForTimeout(800);
+R.E_chosen=await p.textContent('#origin-chosen-name');await fit('map-pick');R.E_bannerGone=!(await vis('#pick-banner'));R.E_sheetBack=await vis('#planner');
+// back to a known origin for the query
+for(const c of ['杭州','广州','深圳','成都','北京']){await p.click('#origin-change');await p.click(`[data-city="${c}"]`);await p.waitForSelector('#origin-chosen:not([hidden])');await p.waitForTimeout(300);await fit('city-'+c);}
+// F: preferences and query
+await p.click('[data-group="likes"] button:nth-child(1)');R.F_question='(composed)';await p.click('#ask-send');
+await p.waitForTimeout(6000);R.F_progressCard=await vis('#map-progress');R.F_sendBusy=await p.textContent('#ask-send');await shot('6-progress');
+await p.waitForSelector('#ask-log > p.done, #ask-log > p.error',{timeout:150000,state:'attached'});await p.waitForTimeout(1500);
+R.F_log=await p.$eval('#ask-log',e=>e.innerText);R.F_cards=await p.$$eval('.route-card',x=>x.map(c=>c.querySelector('h3').innerText+' | '+c.querySelector('.headline strong')?.innerText+' | '+c.querySelector('.status').innerText));R.F_progressGone=!(await vis('#map-progress'));await shot('7-results');
+await p.click('.route-card .headline');await p.waitForTimeout(1500);await p.click('.route-card details.how summary');await p.waitForTimeout(500);await shot('8-detail');
+if(mobile){await p.click('#mobile-plan');await p.waitForTimeout(800);R.G_sheetBack=await vis('#planner');R.G_btn=await p.textContent('#ask-send');await shot('9-again');}
+if(!mobile){await p.click('#show-saved');await p.waitForSelector('.saved-row');R.H_saved=await p.$$eval('.saved-row',x=>x.length);await p.click('.saved-row button');await p.waitForSelector('#result-section:not([hidden])');R.H_reopen=await p.$$eval('.route-card',x=>x.length);R.H_label=await p.textContent('.ask-question');}
+await fit('end');R.overflow=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);R.errs=errs;
+console.log(JSON.stringify(R,null,1));await b.close();

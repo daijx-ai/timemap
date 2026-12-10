@@ -131,3 +131,6 @@ details.how{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}deta
 }
 @media(max-width:760px){.map-mode .result-panel{max-height:50dvh}.map-mode:has(#map-progress:not([hidden])) #mobile-plan{display:none}}
 .pin.dim{opacity:.6;font-size:10px;min-height:24px;padding:3px 8px;border-left-width:2px}.pin.dim:hover{opacity:1}
+/* Long addresses must never widen the planner column (grid items default to min-width:auto). */
+.wizard{grid-template-columns:minmax(0,1fr)}.step,.wizard>*{min-width:0}.planner{overflow-x:hidden}
+.origin-chosen small{white-space:normal;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-all}
