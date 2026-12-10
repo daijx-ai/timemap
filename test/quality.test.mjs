@@ -15,7 +15,7 @@ test('quality: checks same city cap and reports scene, round, and measured count
  const s=fixture('s1');s.rounds[0].spots.forEach(x=>x.spot.city='同城');assert.ok(checkRound(s,0).errors.some(e=>/s1 第 1 轮 同城 6 个景点 > 2/.test(e)));
 });
 
-// Live 2026-12-10 (scratchpad live/run-sh.json, run-bj.json): “出发当天天气未知” in the summary while the hero had a forecast,
+// Live runs 2026-12-10 (Shanghai and Beijing rounds): “出发当天天气未知” in the summary while the hero had a forecast,
 // and 河坊街 + 清河坊历史文化特色街区 0.08 km apart in one round. Shapes below are copied from those saved sessions.
 const liveLike=()=>({id:'live-sh',input:{departure:'2026-12-12T08:00',returnAt:'2026-12-13T18:00'},prefs:{styles:['food'],hours:3,mode:'drive'},rounds:[{
  summary:'河坊街单程2小时8分，出发当天天气未知，建议出发前再确认；出发当天 12-12 小雨转中雨，注意安排',

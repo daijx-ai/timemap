@@ -228,7 +228,7 @@ test('rain note follows the summary without doubled punctuation',async()=>{
 });
 
 
-// ---- 0.8 fix round (live runs 2026-12-10, scratchpad/live/run-*.json) ----
+// ---- 0.8 fix round (live runs 2026-12-10) ----
 // Live bj/sh: the model, given weather:null, wrote “出发当天天气未知” while the cards showed a forecast.
 test('the summary never talks about weather and the model is not asked to write it',async()=>{
  let asked=0;const llm={async chat(){asked++;return {summary:'圆觉洞单程1小时50分，出发当天天气未知，建议出发前再确认',ids:[]};}};
