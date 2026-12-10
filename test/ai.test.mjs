@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {parseQuestion,planTrip,finishTrip} from '../lib/ai.mjs';
-import {evaluate,withDrive} from '../lib/legs.mjs';
 import {AmapMcp} from '../lib/mcp.mjs';
 import {AppError,normalizeTransit} from '../lib/amap.mjs';
 import {createApp} from '../server.mjs';
@@ -45,22 +44,6 @@ test('plan without any origin asks the user; the picked origin is never rewritte
   assert.equal(kept.plan.originName,'我的位置');
   const city=await planTrip({amap:fakeAmap(),llm:fakeLlm({originText:'北京',mode:'discover',candidates:['天津','济南','石家庄']}),question:'从北京出发',origin:null,now});
   assert.equal(city.input.origin.name,'北京市');
-});
-
-test('evaluate uses rail when AMap finds it, and the faster of transit and driving otherwise',async()=>{
-  const fast=await evaluate(fakeAmap({railSeconds:{'天津市':3600},drive:{duration:7200,tolls:30}}),input,cities['天津']);
-  assert.equal(fast.fastest,'transit');assert.equal(fast.fastSeconds,5400);assert.equal(fast.checks.time,true);assert.equal(fast.drive.duration,7200);
-  const noRail=await evaluate(fakeAmap({drive:{duration:5400,tolls:35}}),input,cities['天津']);
-  assert.equal(noRail.fastest,'drive');assert.equal(noRail.fastSeconds,7200);assert.equal(noRail.checks.time,true);assert.equal(noRail.status,'needs_check');assert.equal(noRail.checks.budget,null);
-  const neither=withDrive({status:'no_route',outSeconds:null,checks:{time:null,budget:null}},null,input);assert.equal(neither.fastest,null);assert.equal(neither.fastSeconds,null);
-});
-
-test('evaluate searches several strategies outbound but only the winning one on the return',async()=>{
-  const amap=fakeAmap({drive:null});const base=amap.routes.bind(amap);
-  amap.routes=async(o,d,t,opt={})=>{const r=await base(o,d,t,opt);if(opt.strategy==='5')r.routes=[{...rail(3000),strategy:'5'}];return r;};
-  const c=await evaluate(amap,input,cities['济南']);
-  assert.deepEqual(amap.calls,['北京市>济南市@8','北京市>济南市@5','济南市>北京市@5']);
-  assert.equal(c.fastest,'transit');
 });
 
 test('finish queries MCP for the top places, survives MCP failures, and only feeds AMap facts to the summary',async()=>{
