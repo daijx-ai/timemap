@@ -1,4 +1,4 @@
-import {InteractiveMap} from './map.js?v=0.6.0';
+import {InteractiveMap} from './map.js?v=0.6.1';
 const $=s=>document.querySelector(s);
 const state={origin:null,busy:false,searchSeq:{origin:0,direct:0},map:{pick:null,points:[],legs:[],spokes:[],ends:null},session:null,selected:null};
 const mapView=new InteractiveMap({container:$('#map-sdk'),empty:$('#map-empty'),onPick:pickMapLocation,onSelect:i=>selectSpot(i),onReady:()=>{connectionStatus();$('#map-caption').textContent='高德交互地图 · 可拖动、缩放';},onError:m=>feedback(m,true)});
@@ -110,7 +110,7 @@ async function runRound({direction=''}){
     const plan=await api('/api/ask/plan',{origin:s.origin,prefs:s.prefs,round:{number:s.rounds.length+1,liked:s.liked,rejected:s.rejected,shown:allNames(s),direction,profile:last?.profile||''}});
     s.input=plan.input;
     round={number:s.rounds.length+1,direction,understood:plan.understood,profile:plan.round.profile,queriedAt:new Date().toISOString(),spots:plan.spots.map(x=>({...x,status:'pending',leg:null})),summary:null,directions:[],weather:[]};
-    s.rounds.push(round);progress.step=1;progress.headline=`${plan.understood||'已理解'} · 用高德查 ${round.spots.length} 个地方`;
+    s.rounds.push(round);$('#result-section').scrollTop=0;progress.step=1;progress.headline=`${plan.understood||'已理解'} · 用高德查 ${round.spots.length} 个地方`;
     renderSession(true);if(innerWidth<=760)mapMode(true);fitMap();renderProgress();
     for(const [i,item] of round.spots.entries()){
       item.status='active';renderCard(i);liveMap();
@@ -198,7 +198,7 @@ async function loadReturn(i,details){
   selectSpot(i);
   if(x.back){slot.replaceChildren(returnNode(x.back));return;}
   slot.replaceChildren(node('p',{class:'origin-searching'},icon('loader-circle'),'正在查返程…'));
-  try{x.back=(await api('/api/leg/return',{input:s.input,spot:x.spot,station:x.station,strategy:x.leg.transit?.strategy||'8',via:x.leg.transit?.via||'direct'})).back;slot.replaceChildren(returnNode(x.back));storeSession(s);}
+  try{const st=x.leg.transit?.station?{...x.leg.transit.station,citycode:x.spot.citycode,adcode:x.spot.adcode}:x.station;x.back=(await api('/api/leg/return',{input:s.input,spot:x.spot,station:st,strategy:x.leg.transit?.strategy||'8',via:x.leg.transit?.via||'direct'})).back;slot.replaceChildren(returnNode(x.back));storeSession(s);}
   catch(e){slot.replaceChildren(node('p',{class:'warning'},'返程没查到：'+e.message));}
 }
 function returnNode(b){return node('div',{},node('p',{class:'how-title'},'返程'),node('p',{},[b.transit?`${b.transit.rail?'高铁/火车':'公共交通'} 约 ${duration(b.transit.seconds)}`:'公共交通没查到',b.drive?`自驾约 ${duration(b.drive.seconds)}`:''].filter(Boolean).join('  |  ')),b.transit?.routes?.[0]?node('div',{class:'journey'},...b.transit.routes[0].legs.map(legView)):null);}

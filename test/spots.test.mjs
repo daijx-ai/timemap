@@ -67,9 +67,10 @@ test('toSpot fills city codes and rejects invalid coordinates',()=>{
   const known=toSpot(poi({citycode:'999',adcode:'999999'}),cityPoint);assert.equal(known.citycode,'999');assert.equal(known.adcode,'999999');
 });
 
-test('scoreSpot uses all level weights and the missing-rating default',()=>{
-  for(const [level,weight] of [[null,0],['5A',3],['世界遗产',3],['国家级',2.5],['4A',2],['省级',1]])assert.equal(scoreSpot({level,rating:null}),weight+4);
-  assert.equal(scoreSpot({rating:0}),0);assert.equal(scoreSpot(poi()),7.7);
+test('scoreSpot ranks level tags first, World Heritage typecode next, rating last',()=>{
+  for(const [level,weight] of [[null,0],['5A',3],['世界遗产',3],['国家级',1.5],['4A',2],['省级',1]])assert.equal(scoreSpot({level,rating:null}),weight+0.8);
+  assert.equal(scoreSpot({level:null,tags:['3A景区'],rating:5}),2);assert.equal(scoreSpot({level:'5A',typecode:'110201',rating:5}),5);
+  assert.ok(scoreSpot(poi({level:'5A',rating:4.3}))>scoreSpot(poi({level:'4A',rating:4.9})));
 });
 
 test('verifySpot matches a POI and fills missing city information',async()=>{
@@ -98,10 +99,14 @@ test('verifySpot returns null for no results and ordinary provider errors',async
   assert.equal(await verifySpot(places([poi()]),{name:'景区',city:'无锡'}),null);
 });
 
-test('findSpots uses supplied style config, excludes junk and names, deduplicates and ranks before limit',async()=>{
+test('findSpots uses supplied style config, drops junk, low ratings, sub-spots and unrelated names, then ranks',async()=>{
   const a=places([poi({name:'普通',level:null,rating:4.9}),poi({name:'重点',rating:4.1}),poi({name:'重点',rating:4.9}),poi({name:'排除'}),poi({name:'灵山停车场'}),poi({name:'坏坐标',location:'bad'}),poi({name:'国家景点',level:'国家级',rating:4.5})]);
   const r=await findSpots(a,{city:'无锡',style:'test',styles,limit:2,exclude:['排除']});
-  assert.deepEqual(r.map(p=>p.name),['重点','国家景点']);assert.equal(r[0].rating,4.9);assert.deepEqual(a.calls,[{keywords:'测试关键字',types:'测试类型',region:'无锡',pageSize:20}]);
+  assert.deepEqual(r.map(p=>p.name),['重点','国家景点']);assert.equal(r[0].rating,4.9);assert.deepEqual(a.calls,[{keywords:'测试关键字',types:'测试类型',region:'无锡',pageSize:25}]);
+  const b=places([poi({name:'灵山胜境'}),poi({name:'灵山胜境-灵山大佛'}),poi({name:'太湖鼋头渚',level:'5A'}),poi({name:'惠山古镇',level:'5A'})]);
+  const towns=await findSpots(b,{city:'无锡',style:'town',styles:{town:{keywords:'古镇',types:'110000',must:/古镇/}}});
+  assert.deepEqual(towns.map(p=>p.name),['惠山古镇']);
+  const all=await findSpots(b,{city:'无锡',style:'test',styles,limit:5});assert.ok(!all.some(p=>p.name==='灵山胜境-灵山大佛'));
 });
 
 test('findSpots defaults to three, skips invalid coordinates, and handles empty configuration and ordinary errors',async()=>{
@@ -133,10 +138,13 @@ test('evaluateSpot tries station rail plus driving when direct has no rail',asyn
   assert.ok(a.calls.length<=12);assert.equal(a.calls.filter(c=>c.kind==='drive').length,2);
 });
 
-test('evaluateSpot tries a far station even with direct rail and chooses the faster combined trip',async()=>{
-  assert.ok(distance(station.location,spot.location)>12);
-  const a=fake({routes:(o,d)=>[rail(d.name===station.name?1800:7000)],drive:()=>({duration:900})});
-  const r=await evaluateSpot(a,input,spot,{station});assert.equal(r.transit.via,'station');assert.equal(r.transit.seconds,5100);
+test('evaluateSpot replaces a slow last mile after the AMap rail arrival with driving from that stop',async()=>{
+  const railThenBus=normalizeTransit({cost:{duration:7000,transit_fee:60},segments:[{railway:{trip:'G1',time:3000,arrival_stop:{name:'无锡',location:'120.3 31.6'}}},{bus:{buslines:[{name:'公交',duration:3000}]}}]},0);
+  assert.equal(railThenBus.legs[0].toLocation,'120.3,31.6');
+  const a=fake({routes:(o,d)=>d.name==='无锡站'?[rail(2000)]:[railThenBus],drive:o=>({duration:o.name==='无锡站'?900:20000})});
+  const r=await evaluateSpot(a,input,spot,{station:null});
+  assert.equal(r.transit.via,'station');assert.equal(r.transit.station.name,'无锡站');assert.equal(r.transit.railSeconds,2000,'fastest train to the stop beats the slow direct one');assert.equal(r.transit.transferSeconds,1500);assert.equal(r.transit.seconds,5300);
+  assert.ok(a.calls.filter(c=>c.kind==='transit'&&c.to.name==='无锡站').length>=1);assert.ok(a.calls.length<=12);
 });
 
 test('evaluateSpot tries a nearby station when direct transit has no rail',async()=>{

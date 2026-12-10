@@ -177,3 +177,4 @@ details.direct{margin-top:6px;border-top:1px solid var(--line);padding-top:4px}d
   .map-mode .result-panel{left:0;right:0;bottom:0;max-height:62dvh;border-radius:16px 16px 0 0;padding-bottom:84px}
   .thumb{flex-basis:64px;width:64px;height:64px}.spot-card .headline strong{font-size:17px}
 }
+@media(min-width:761px){.result-panel{top:96px!important;bottom:24px!important;width:min(420px,calc(100% - 50px))!important}.map-legend{right:auto;max-width:calc(100% - 520px)}}

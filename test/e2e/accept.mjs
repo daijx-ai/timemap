@@ -26,13 +26,27 @@ const box=await p.$('#map-sdk').then(e=>e.boundingBox());await p.mouse.click(box
 R.E_chosen=await p.textContent('#origin-chosen-name');await fit('map-pick');R.E_bannerGone=!(await vis('#pick-banner'));R.E_sheetBack=await vis('#planner');
 // back to a known origin for the query
 for(const c of ['杭州','广州','深圳','成都','北京']){await p.click('#origin-change');await p.click(`[data-city="${c}"]`);await p.waitForSelector('#origin-chosen:not([hidden])');await p.waitForTimeout(300);await fit('city-'+c);}
-// F: preferences and query
-await p.click('[data-group="likes"] button:nth-child(1)');R.F_question='(composed)';await p.click('#ask-send');
-await p.waitForTimeout(6000);R.F_progressCard=await vis('#map-progress');R.F_sendBusy=await p.textContent('#ask-send');await shot('6-progress');
-await p.waitForSelector('#ask-log > p.done, #ask-log > p.error',{timeout:150000,state:'attached'});await p.waitForTimeout(1500);
-R.F_log=await p.$eval('#ask-log',e=>e.innerText);R.F_cards=await p.$$eval('.route-card',x=>x.map(c=>c.querySelector('h3').innerText+' | '+c.querySelector('.headline strong')?.innerText+' | '+c.querySelector('.status').innerText));R.F_progressGone=!(await vis('#map-progress'));await shot('7-results');
-await p.click('.route-card .headline');await p.waitForTimeout(1500);await p.click('.route-card details.how summary');await p.waitForTimeout(500);await shot('8-detail');
-if(mobile){await p.click('#mobile-plan');await p.waitForTimeout(800);R.G_sheetBack=await vis('#planner');R.G_btn=await p.textContent('#ask-send');await shot('9-again');}
-if(!mobile){await p.click('#show-saved');await p.waitForSelector('.saved-row');R.H_saved=await p.$$eval('.saved-row',x=>x.length);await p.click('.saved-row button');await p.waitForSelector('#result-section:not([hidden])');R.H_reopen=await p.$$eval('.route-card',x=>x.length);R.H_label=await p.textContent('.ask-question');}
+// F: preferences and the first round
+await p.click('.style-card[data-style="town"]');R.F_styles=await p.$$eval('.style-card[aria-pressed="true"]',x=>x.map(e=>e.dataset.style));
+await p.click('#ask-send');
+await p.waitForSelector('.spot-card',{timeout:60000});await p.waitForTimeout(1500);R.F_progressCard=await vis('#map-progress');R.F_sendBusy=await p.textContent('#ask-send');await shot('6-progress');
+await p.waitForSelector('#ask-log > p.done, #ask-log > p.error',{timeout:240000,state:'attached'});await p.waitForTimeout(1500);
+R.F_log=await p.$eval('#ask-log',e=>e.innerText);
+R.F_cards=await p.$$eval('.spot-card:not(.rejected)',x=>x.map(c=>[c.querySelector('h3')?.innerText,c.querySelector('.badge')?.innerText||'',c.querySelector('.headline strong')?.innerText||c.querySelector('.headline')?.innerText,c.querySelector('img')?'img':'noimg'].join(' | ')));
+R.F_summary=await p.textContent('.summary-line');R.F_profile=await p.$eval('.profile-bar',e=>e.innerText).catch(()=>null);
+R.F_directions=await p.$$eval('.next-chips button',x=>x.map(b=>b.innerText));R.F_progressGone=!(await vis('#map-progress'));await shot('7-results');
+await fit('results');
+// G: preferences feedback and the second round
+await p.click('.spot-card .spot-actions button');R.G_liked=await p.textContent('.next-title');
+await p.click('.spot-card:nth-of-type(2) .spot-actions button:nth-child(2)').catch(()=>{});R.G_rejectedShown=await p.$$eval('.spot-card.rejected',x=>x.length);
+const firstRound=await p.$$eval('.spot-card h3',x=>x.map(e=>e.innerText));
+await p.click('.next-chips button');await p.waitForSelector('#ask-log > p.done',{state:'detached',timeout:20000});
+await p.waitForSelector('#ask-log > p.done, #ask-log > p.error',{timeout:240000,state:'attached'});await p.waitForTimeout(1500);
+R.G_meta=await p.textContent('#result-meta');R.G_profile=await p.$eval('.profile-bar',e=>e.innerText).catch(()=>null);
+const secondRound=await p.$$eval('.spot-card h3',x=>x.map(e=>e.innerText));R.G_cards=secondRound;R.G_repeats=secondRound.filter(n=>firstRound.includes(n));await shot('8-round2');
+// H: route details with the lazily loaded return trip
+await p.click('.spot-card .spot-actions details.how summary');await p.waitForSelector('.return-slot .how-title, .return-slot .warning',{timeout:60000});R.H_return=(await p.textContent('.return-slot')).slice(0,60);await shot('9-detail');
+if(mobile){await p.click('#mobile-plan');await p.waitForTimeout(800);R.I_sheetBack=await vis('#planner');}
+if(!mobile){await p.click('#show-saved');await p.waitForSelector('.saved-row');R.J_saved=await p.$$eval('.saved-row',x=>x.length);await p.click('.saved-row button');await p.waitForSelector('#result-section:not([hidden])');R.J_reopen=await p.$$eval('.spot-card',x=>x.length);}
 await fit('end');R.overflow=await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth);R.errs=errs;
 console.log(JSON.stringify(R,null,1));await b.close();
