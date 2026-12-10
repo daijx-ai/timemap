@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f8fafb"><title>时间地图 · 看着远，其实很近</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=0.6.3"><script type="module" src="/app.js?v=0.6.3"></script></head>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f8fafb"><title>时间地图 · 看着远，其实很近</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=0.7.0"><script type="module" src="/app.js?v=0.7.0"></script></head>
 <body>
 <header class="app-header"><a class="brand" href="/" aria-label="时间地图首页"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="/icons.svg#compass"></use></svg></span><span>时间地图</span></a><nav aria-label="主导航"><button id="show-explore" class="active"><svg class="icon" aria-hidden="true"><use href="/icons.svg#map"></use></svg><span>探索地图</span></button><button id="show-saved"><svg class="icon" aria-hidden="true"><use href="/icons.svg#bookmark"></use></svg><span>查过的</span><span id="saved-count" class="count">0</span></button></nav><div class="settings-button" role="status"><span id="service-status"></span><i class="status-dot"></i></div></header>
 <main id="explore" class="app-shell">
@@ -17,18 +17,18 @@
 </div></section>
 <form id="ask-form" class="step" aria-labelledby="step-prefs-title"><h2 id="step-prefs-title"><span class="step-no">2</span>想去哪种地方 <small class="step-sub">选 1–2 个</small></h2>
 <div class="style-grid" role="group" aria-label="出行风格">
-<button type="button" class="style-card" data-style="classic" aria-pressed="true"><strong>经典名胜</strong><span>灵山大佛 · 兵马俑</span></button>
-<button type="button" class="style-card" data-style="town" aria-pressed="false"><strong>古镇水乡</strong><span>乌镇 · 平遥古城</span></button>
-<button type="button" class="style-card" data-style="nature" aria-pressed="false"><strong>名山看海</strong><span>黄山 · 鼓浪屿</span></button>
-<button type="button" class="style-card" data-style="temple" aria-pressed="false"><strong>寺庙石窟</strong><span>灵隐寺 · 云冈石窟</span></button>
-<button type="button" class="style-card" data-style="food" aria-pressed="false"><strong>逛吃老街</strong><span>东关街 · 宽窄巷子</span></button>
-<button type="button" class="style-card" data-style="museum" aria-pressed="false"><strong>博物馆</strong><span>南京博物院 · 三星堆</span></button>
+<button type="button" class="style-card" data-style="classic" aria-pressed="true"><strong>经典名胜</strong><span data-examples></span></button>
+<button type="button" class="style-card" data-style="town" aria-pressed="false"><strong>古镇水乡</strong><span data-examples></span></button>
+<button type="button" class="style-card" data-style="nature" aria-pressed="false"><strong>名山看海</strong><span data-examples></span></button>
+<button type="button" class="style-card" data-style="temple" aria-pressed="false"><strong>寺庙石窟</strong><span data-examples></span></button>
+<button type="button" class="style-card" data-style="food" aria-pressed="false"><strong>逛吃老街</strong><span data-examples></span></button>
+<button type="button" class="style-card" data-style="museum" aria-pressed="false"><strong>博物馆</strong><span data-examples></span></button>
 </div>
-<div class="opt"><span class="opt-label">玩几天</span><div class="seg" data-group="days"><button type="button" data-v="day" aria-pressed="false">当天往返</button><button type="button" data-v="weekend" aria-pressed="true">周末两天</button><button type="button" data-v="three" aria-pressed="false">玩三天</button></div></div>
-<div class="opt"><span class="opt-label">单程最多</span><div class="seg" data-group="hours"><button type="button" data-v="1" aria-pressed="false">1 小时</button><button type="button" data-v="2" aria-pressed="false">2 小时</button><button type="button" data-v="3" aria-pressed="true">3 小时</button><button type="button" data-v="4" aria-pressed="false">4 小时</button></div></div>
-<div class="opt"><span class="opt-label">怎么去</span><div class="seg" data-group="mode"><button type="button" data-v="any" aria-pressed="true">都可以</button><button type="button" data-v="rail" aria-pressed="false">优先高铁</button><button type="button" data-v="drive" aria-pressed="false">优先自驾</button></div></div>
+<div class="opt"><span class="opt-label">玩几天</span><div class="seg seg4" data-group="days"><button type="button" data-v="day" aria-pressed="false">当天往返</button><button type="button" data-v="weekend" aria-pressed="true">周末两天</button><button type="button" data-v="short" aria-pressed="false">3–4 天</button><button type="button" data-v="long" aria-pressed="false">5–7 天</button></div></div>
+<div class="opt"><span class="opt-label">单程最多</span><div class="seg" data-group="hours"><button type="button" data-v="2" aria-pressed="false">2 小时</button><button type="button" data-v="3" aria-pressed="true">3 小时</button><button type="button" data-v="4" aria-pressed="false">4 小时</button><button type="button" data-v="5" aria-pressed="false">5 小时</button></div></div>
+<div class="opt"><span class="opt-label">怎么去</span><div class="seg" data-group="mode"><button type="button" data-v="any" aria-pressed="true">都看看</button><button type="button" data-v="rail" aria-pressed="false">优先高铁</button><button type="button" data-v="drive" aria-pressed="false">优先自驾</button></div><p class="opt-note">对比高铁和自驾；航班暂未接入，太远的地方会提示去查机票。</p></div>
 <details class="note"><summary>补充要求（可选）</summary><textarea id="ask-input" rows="2" maxlength="120" placeholder="比如：带老人，不想爬太多台阶"></textarea></details>
-<button id="ask-send" class="primary" type="submit" disabled><span>找找能去哪</span><svg class="icon" aria-hidden="true"><use href="/icons.svg#arrow-right"></use></svg></button>
+<p id="prefs-preview" class="prefs-preview" hidden></p><button id="ask-send" class="primary" type="submit" disabled><span>找找能去哪</span><svg class="icon" aria-hidden="true"><use href="/icons.svg#arrow-right"></use></svg></button>
 <p id="ask-hint" class="ask-hint">先在上面选好出发地</p>
 </form>
 <div id="ask-log" class="ask-log" aria-live="polite"></div>

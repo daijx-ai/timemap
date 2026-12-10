@@ -13,7 +13,7 @@ export function readEnvFile(file,fallback=process.env) {
   return {webKey:value('AMAP_WEB_SERVICE_KEY'),jsKey:value('AMAP_JS_KEY'),securityCode:value('AMAP_JS_SECURITY_CODE'),deepseekKey:value('DEEPSEEK_API_KEY'),deepseekModel:value('DEEPSEEK_MODEL')};
 }
 export function createApp({baseDir=root,provider,mcp,llm,env=process.env}={}) {
-  const files={'/':'index.html','/app.js':'app.js','/map.js':'map.js','/format.js':'format.js','/style.css':'style.css','/favicon.svg':'favicon.svg','/icons.svg':'icons.svg','/icons-LICENSE.txt':'icons-LICENSE.txt'};
+  const files={'/':'index.html','/app.js':'app.js','/map.js':'map.js','/format.js':'format.js','/examples.js':'examples.js','/style.css':'style.css','/favicon.svg':'favicon.svg','/icons.svg':'icons.svg','/icons-LICENSE.txt':'icons-LICENSE.txt'};
   const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.txt':'text/plain'};
   let handle;
   const server=http.createServer(async(req,res)=>{

@@ -20,14 +20,15 @@ const prefs={styles:['classic','town'],days:'weekend',hours:3,mode:'any'};
 
 test('travel dates are deterministic: next Saturday, three days, or tomorrow',()=>{
   assert.deepEqual(travelDates('weekend','2099-09-23T10:00'),{departure:'2099-09-26T08:00',returnAt:'2099-09-27T18:00'});
-  assert.deepEqual(travelDates('three','2099-09-23T10:00'),{departure:'2099-09-26T08:00',returnAt:'2099-09-28T18:00'});
+  assert.deepEqual(travelDates('short','2099-09-23T10:00'),{departure:'2099-09-26T08:00',returnAt:'2099-09-29T18:00'});
+  assert.deepEqual(travelDates('long','2099-09-23T10:00'),{departure:'2099-09-26T08:00',returnAt:'2099-10-02T18:00'});
   assert.deepEqual(travelDates('day','2099-09-23T10:00'),{departure:'2099-09-24T08:00',returnAt:'2099-09-24T20:00'});
   assert.equal(travelDates('weekend','2099-09-26T10:00').departure,'2099-10-03T08:00');
 });
 
 test('preferences and round memory are cleaned to known values',()=>{
   assert.deepEqual(cleanPrefs({styles:['x','museum','town','classic'],days:'?',hours:9,mode:'boat',note:'a'.repeat(300)}).styles,['museum','town']);
-  const p=cleanPrefs({styles:[],hours:9});assert.deepEqual(p.styles,['classic']);assert.equal(p.hours,3);assert.equal(p.mode,'any');
+  const p=cleanPrefs({styles:[],hours:9});assert.deepEqual(p.styles,['classic']);assert.equal(p.hours,3);assert.equal(cleanPrefs({days:'long',hours:5}).days,'long');assert.equal(cleanPrefs({hours:1}).hours,3);assert.equal(p.mode,'any');
   assert.equal(cleanRound({liked:['a',7,''],number:99}).number,9);assert.deepEqual(cleanRound({liked:['a',7,'']}).liked,['a']);
 });
 
@@ -48,14 +49,16 @@ test('plan drops places beyond what high-speed rail could reach in the chosen ho
   const amap=fakeAmap();const beijing={name:'北京市中心',location:'116.397428,39.90923',citycode:'010',adcode:'110101'};
   const r=await planSpots({amap,llm:fakeLlm({candidates:[{spot:'灵山大佛',city:'无锡'},{spot:'西湖',city:'杭州'}]}),origin:beijing,prefs:{...prefs,hours:3},round:{},now:'2099-09-23T10:00'}).catch(e=>e);
   assert.equal(r.code,'NO_SPOTS','Wuxi and Hangzhou are over 750 km from Beijing');
-  const near=await planSpots({amap:fakeAmap(),llm:fakeLlm({candidates:[{spot:'灵山大佛',city:'无锡'}]}),origin:shanghai,prefs:{...prefs,hours:1},round:{},now:'2099-09-23T10:00'});
-  assert.equal(near.spots.length,1,'Shanghai to Wuxi is within 250 km');
+  const near=await planSpots({amap:fakeAmap(),llm:fakeLlm({candidates:[{spot:'灵山大佛',city:'无锡'}]}),origin:shanghai,prefs:{...prefs,hours:2},round:{},now:'2099-09-23T10:00'});
+  assert.equal(near.spots.length,1,'Shanghai to Wuxi is within 500 km');
+  const drive=await planSpots({amap:fakeAmap(),llm:fakeLlm({candidates:[{spot:'灵山大佛',city:'无锡'},{spot:'西湖',city:'杭州'}]}),origin:shanghai,prefs:{...prefs,hours:2,mode:'drive'},round:{},now:'2099-09-23T10:00'}).catch(e=>e);
+  assert.ok(drive.spots?.every(x=>x.straightKm<=180),'driving reach is 90 km per hour of straight line');
 });
 
 test('when too few places are within reach, the planner asks once more for nearer ones',async()=>{
   const seen=[];const llm={async chat(messages){seen.push(messages[0].content);return seen.length===1?{candidates:[{spot:'西湖',city:'杭州'}]}:{candidates:[{spot:'灵山大佛',city:'无锡'},{spot:'乌镇西栅',city:'嘉兴'}]};}};
-  const r=await planSpots({amap:fakeAmap(),llm,origin:shanghai,prefs:{...prefs,hours:1},round:{},now:'2099-09-23T10:00'});
-  assert.equal(seen.length,2);assert.match(seen[1],/上一次的推荐有些太远/);assert.match(seen[1],/250 公里以内/);
+  const r=await planSpots({amap:fakeAmap(),llm,origin:shanghai,prefs:{...prefs,hours:2},round:{},now:'2099-09-23T10:00'});
+  assert.equal(seen.length,2);assert.match(seen[1],/上一次的推荐有些太远/);assert.match(seen[1],/500 公里以内/);
   assert.deepEqual(r.spots.map(x=>x.spot.name).sort(),['乌镇西栅','灵山大佛','西湖'].sort(),'first answer kept, second answer adds nearer places');
 });
 

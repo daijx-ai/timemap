@@ -198,3 +198,11 @@ details.direct{margin-top:6px;border-top:1px solid var(--line);padding-top:4px}d
   #map-progress{display:none!important}
   .map-mode .map-legend{display:none!important}
 }
+/* 0.7 trip lengths, preview, time rings, flight hint */
+.seg4 button{font-size:12px;padding:5px 2px}
+.opt-note{margin:6px 0 0;font-size:11px;color:#8a95a2}
+.prefs-preview{margin:4px 0 10px;padding:8px 10px;border-radius:9px;background:#f4f7fd;color:#3a4a66;font-size:12px;line-height:1.55}
+.ring-title{display:flex;align-items:center;gap:7px;margin:14px 2px 8px;font-size:13px;font-weight:650;color:var(--ink)}.ring-title:first-of-type{margin-top:4px}
+.ring-title i{width:10px;height:10px;border-radius:50%;background:#c9d1dc;flex-shrink:0}.ring-title small{font-weight:400;color:var(--muted);font-size:11px}
+.ring-1 i{background:var(--t1)}.ring-2 i{background:var(--t2)}.ring-3 i{background:var(--t3)}.ring-4 i{background:var(--t4)}.ring-over i{background:#d8a24a}.ring-none i{background:#c9d1dc}
+.flight-hint{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:3px 0 0;font-size:11px;color:#8a5a12}.flight-hint a{font-size:11px;gap:3px}.flight-hint .icon{width:12px;height:12px}
