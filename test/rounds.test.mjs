@@ -160,7 +160,7 @@ test('finish excludes rejected aliases from summary and weather and adds actual 
 test('style hard checks cover museum exceptions, temple exclusion, food towns and town coexistence',()=>{
  assert.equal(STYLES.museum.accept(row('遗址公园')),true);assert.equal(STYLES.museum.accept(row('普通山')),false);
  assert.equal(STYLES.temple.accept(row('某馆',{typecode:'140100'}),'temple'),false);
- assert.equal(STYLES.temple.accept(row('某地'),'temple'),true);assert.equal(STYLES.temple.accept(row('普通山')),false);
+ assert.equal(STYLES.temple.accept(row('某地'),'temple'),false,'the AI label alone does not pass the temple check');assert.equal(STYLES.temple.accept(row('普通山')),false);
  assert.equal(STYLES.food.accept(row('南浔古镇'),'food',['food']),false);assert.equal(STYLES.food.accept(row('南浔古镇'),'food',['food','town']),true);
  assert.equal(STYLES.food.accept(row('东关街')),true);
 });
@@ -321,4 +321,19 @@ test('from round 2 the profile line reads 多找「…」这类，避开「…�
  const llm=fakeLlm({candidates:[{spot:'灵山大佛',city:'无锡'}]});
  const r=await planSpots({amap:fakeAmap(),llm,origin:shanghai,prefs,round:{number:2,liked:[{name:'乌镇西栅'}],rejected:[{name:'西湖'}]},now:'2099-09-23T10:00'});
  assert.equal(r.profile,'按你的反馈：多找「乌镇西栅」这类，避开「西湖」');
+});
+
+test('a part of a larger place is named as that part, and the AI text about the whole place is left out',async()=>{
+  const amap={...fakeAmap(),async placeText(){return {pois:[{id:'s',name:'山海关景区·老龙头',location:'119.797255,39.968241',cityname:'秦皇岛市',citycode:'0335',adcode:'130303',type:'风景名胜',typecode:'110202',rating:4.7,level:'5A',tags:[],photos:[],opentime:''}],fetchedAt:'x'};}};
+  const llm=fakeLlm({candidates:[{spot:'山海关',city:'秦皇岛',highlight:'明长城东端起点，天下第一关'}]});
+  const r=await planSpots({amap,llm,origin:{name:'北京',location:'116.397428,39.909230',citycode:'010',adcode:'110000'},prefs:{...prefs,styles:['classic']},round:{},now:'2099-09-23T10:00'});
+  const s=r.spots.find(x=>x.spot.amapName==='山海关景区·老龙头');
+  assert.ok(s,'the place is kept');assert.equal(s.spot.name,'山海关·老龙头');assert.equal(s.highlight,'');
+});
+
+test('the place itself is matched before one of its parts',async()=>{
+  const {verifySpot}=await import('../lib/spots.mjs');
+  const poi=(id,name,level)=>({id,name,location:'119.75,40.01',cityname:'秦皇岛市',citycode:'0335',adcode:'130303',type:'风景名胜',typecode:'110202',rating:4.7,level,tags:[],photos:[],opentime:''});
+  const amap={async placeText(){return {pois:[poi('a','山海关景区·老龙头','5A'),poi('b','山海关景区','5A')]};}};
+  assert.equal((await verifySpot(amap,{name:'山海关',city:'秦皇岛'})).name,'山海关景区');
 });

@@ -8,7 +8,9 @@
     "DEEPSEEK_MODEL": "deepseek-chat",
     // AI rounds per day, kept under the AMap monthly keyword-search quota (console 2026-12-10: personal developer,
     // 5000 a month, 835 used). About 4000 left × 0.8 ÷ ~8 searches per round ÷ 21 days to month end ≈ 20.
-    "AI_DAILY_LIMIT": "20"
+    "AI_DAILY_LIMIT": "20",
+    // Each visitor's share of those rounds, so one person cannot use up the day (Codex acceptance 2026-12-11).
+    "AI_VISITOR_DAILY_LIMIT": "5"
   },
   "ratelimits": [
     { "name": "LOOKUP_RATE", "namespace_id": "4317", "simple": { "limit": 60, "period": 60 } },

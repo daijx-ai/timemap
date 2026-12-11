@@ -200,6 +200,32 @@ export class InteractiveMap {
     this.map.setFitView(frame,true,avoid,maxZoom);
     if(this.outside(frame,pad))this.map.setFitView(frame,true,avoid,maxZoom);
     this.declutterSoon();
+    // The padding allows for half a label, but a long one ("清西陵 2小时54分") still hung 31px off a 390px screen
+    // (Codex acceptance 2026-12-11). Each label hangs centred above its point (anchor bottom-center), so its box is known
+    // from the projected point and its size without waiting for the SDK to redraw; widen the padding by what spills
+    // over the edges or under the zoom buttons and the data-info button, and fit once more.
+    const box=this.container.getBoundingClientRect(),w=this.container.clientWidth,inFrame=new Set(frame),spill={left:0,right:0,top:0};
+    const controls=['.map-toolbar','#about-data'].map(sel=>document.querySelector(sel)?.getBoundingClientRect()).filter(o=>o&&o.width&&o.height)
+      .map(o=>({left:o.left-box.left,right:o.right-box.left,top:o.top-box.top,bottom:o.bottom-box.top}));
+    for(const pin of this.pins){
+      if(!inFrame.has(pin.marker)||!pin.el.offsetWidth)continue;
+      const px=this.map.lngLatToContainer(pin.marker.getPosition()),x=px.getX?px.getX():px.x,y=px.getY?px.getY():px.y;
+      const r={left:x-pin.el.offsetWidth/2,right:x+pin.el.offsetWidth/2,top:y-pin.el.offsetHeight,bottom:y};
+      spill.left=Math.max(spill.left,4-r.left);spill.right=Math.max(spill.right,r.right-(w-4));spill.top=Math.max(spill.top,4-r.top);
+      for(const o of controls){
+        if(r.left>=o.right||r.right<=o.left||r.top>=o.bottom||r.bottom<=o.top)continue;
+        if((o.left+o.right)/2>w/2)spill.right=Math.max(spill.right,r.right-(o.left-4));
+        else spill.left=Math.max(spill.left,o.right+4-r.left);
+      }
+    }
+    if(spill.left>0||spill.right>0||spill.top>0){
+      const more=[avoid[0]+Math.max(0,spill.top),avoid[1],avoid[2]+Math.max(0,spill.left),avoid[3]+Math.max(0,spill.right)];
+      if(w-more[2]-more[3]>=80&&this.container.clientHeight-more[0]-more[1]>=80){
+        this.map.setFitView(frame,true,more,maxZoom);
+        // Every point in view matters more than a whole label: on 568×320 the wider padding pushed 清西陵 under the panel.
+        if(this.outside(frame,pad))this.map.setFitView(frame,true,avoid,maxZoom);
+      }
+    }
   }
   outside(markers,pad) {
     const w=this.container.clientWidth,h=this.container.clientHeight;
@@ -213,10 +239,12 @@ export class InteractiveMap {
     if(!this.ready||!this.pins.length)return;
     const kept=[];
     for(const pin of [...this.pins].sort((a,b)=>a.rank-b.rank||a.index-b.index)){
-      pin.el.classList.remove('collapsed');
+      pin.el.classList.remove('collapsed');pin.el.style.transform='';
       const r=pin.el.getBoundingClientRect();if(!r.width)continue;
       const covered=pin.rank>1&&kept.some(k=>r.left<k.right-1&&r.right>k.left+1&&r.top<k.bottom-1&&r.bottom>k.top+1);
-      if(covered){pin.el.classList.add('collapsed');pin.marker.setzIndex(105);}
+      // The SDK offsets the marker by the label's size (bottom-center), so a 14px dot would sit at the label's left
+      // corner, up to 60px from its place (清西陵, Codex acceptance 2026-12-11): move it back onto the point.
+      if(covered){pin.el.classList.add('collapsed');pin.el.style.transform=`translate(${r.width/2-7}px,${r.height-7}px)`;pin.marker.setzIndex(105);}
       else{kept.push(r);pin.marker.setzIndex(pin.z);}
     }
   }

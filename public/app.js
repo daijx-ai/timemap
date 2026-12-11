@@ -1,6 +1,6 @@
-import {InteractiveMap} from './map.js?v=0.8.0';
-import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.8.0';
-import {examplesFor} from './examples.js?v=0.8.0';
+import {InteractiveMap} from './map.js?v=0.8.1';
+import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.8.1';
+import {examplesFor} from './examples.js?v=0.8.1';
 const $=s=>document.querySelector(s);
 // Compact layout, shared with style.css (contract C1): phones, portrait tablets up to 899px and short landscape screens.
 const COMPACT_MQ='(max-width:899px), (orientation:landscape) and (max-height:500px)';const isCompact=()=>matchMedia(COMPACT_MQ).matches;
@@ -582,7 +582,7 @@ const amapLink=(from,fromName,to,toName,mode)=>`https://uri.amap.com/navigation?
 function detailNode(x){
   const s=state.session,sp=x.spot,l=x.leg,o=s.origin,p=pick(s,x),t=l.transit,st=p.mode==='transit'&&t?.via==='station'&&t.station?.location?t.station:null;
   // The 12306 link and the station note only where this card's route takes a train; a driving time gets its own note.
-  const rail=p.mode==='transit'&&!!t&&(!!t.rail||t.via==='station'),fine=[rail?'坐高铁的路线已留足 30 分钟进站时间 · 车次以 12306 为准':'',l.drive?.seconds!=null?'自驾不含油费':''].filter(Boolean).join(' · ');
+  const rail=p.mode==='transit'&&!!t&&(!!t.rail||t.via==='station'),fine=[rail?`坐${railWord(t)}的路线已留足 30 分钟进站时间 · 车次以 12306 为准`:'',l.drive?.seconds!=null?'自驾不含油费':''].filter(Boolean).join(' · ');
   const links=st?[node('a',{href:amapLink(o.location,o.name,st.location,st.name,'bus'),target:'_blank',rel:'noreferrer'},`在高德里打开：到${st.name}`,icon('arrow-up-right')),node('a',{href:amapLink(st.location,st.name,sp.location,sp.name,'car'),target:'_blank',rel:'noreferrer'},`在高德里打开：${st.name}打车到景区`,icon('arrow-up-right'))]
     :[node('a',{href:amapLink(o.location,o.name,sp.location,sp.name,p.mode==='drive'?'car':'bus'),target:'_blank',rel:'noreferrer'},'在高德里打开',icon('arrow-up-right'))];
   return node('div',{class:'how-body'},
@@ -646,6 +646,9 @@ function react(i,kind){
   else if(sel!=null&&sel!==i&&r.spots[sel]?.leg){renderCard(i);showSelected(sel);markActive();drawMap();}
   else{renderCard(i);liveMap();if(sel!=null)fitMap();}
   renderNextRound();
+  // The pressed button was replaced, so keyboard focus would fall to the page: move it to the card's other button
+  // (不想去 → 撤销, 撤销 → 不想去) (Codex acceptance 2026-12-11).
+  if(kind!=='like'&&document.activeElement===document.body)$(kind==='reject'?`#spot-${i} button`:`#spot-${i} [data-act="reject"]`)?.focus({preventScroll:true});
   // Mid-round changes are saved with the finished round, never as a half-checked session.
   if(!state.busy)storeSession(s);
 }
@@ -755,8 +758,9 @@ function openSession(s){
   goExplore();state.session=s;state.origin=s.origin;state.selected=null;
   showPrefs(s.prefs||{});hoursAuto(true);
   $('#ask-input').value=s.prefs?.note||'';const note=$('details.note');if(note)note.open=!!s.prefs?.note;
+  // The note goes up first so the map frames the places clear of it (568×320: it covered 出发, Codex acceptance 2026-12-11).
+  feedback('之前查过的结果，出发前请再查一次。');
   updateAskOrigin();prefsChanged();setBusy(false);renderSession(true,{reveal:true});fitMap();
-  feedback('这是之前查过的结果，车次和路况可能有变，出发前再查一次。');
 }
 function goExplore(){$('#explore').hidden=false;$('#saved').hidden=true;$('#show-explore').classList.add('active');$('#show-saved').classList.remove('active');requestAnimationFrame(()=>mapView.resize());}
 $('#show-explore').addEventListener('click',goExplore);

@@ -59,7 +59,7 @@ function measure({compactMq}){
   const top=Math.max(mr?mr.top:0,header?header.bottom:0);
   const inMap=(x,y)=>mr&&x>=mr.left&&x<=mr.right&&y>=top&&y<=Math.min(mr.bottom,vh)&&x>=0&&x<=vw&&!obstacles.some(o=>x>=o.left&&x<=o.right&&y>=o.top&&y<=o.bottom);
   out.pins=$$('#map-sdk .pin').map(p=>{const r=p.getBoundingClientRect(),x=(r.left+r.right)/2,y=(r.top+r.bottom)/2,h=hits(p,x,y);
-    return {text:p.innerText.replace(/\s+/g,' ').trim(),origin:p.classList.contains('origin'),dim:p.classList.contains('dim'),collapsed:p.classList.contains('collapsed'),selected:p.classList.contains('selected'),center:[Math.round(x),Math.round(y)],inMap:inMap(x,y),hit:h.ok||p.classList.contains('collapsed'),by:h.by,font:parseFloat(getComputedStyle(p).fontSize)};});
+    return {text:p.innerText.replace(/\s+/g,' ').trim(),origin:p.classList.contains('origin'),dim:p.classList.contains('dim'),collapsed:p.classList.contains('collapsed'),selected:p.classList.contains('selected'),center:[Math.round(x),Math.round(y)],inMap:inMap(x,y),clipped:!!mr&&(r.left<Math.max(mr.left,0)-1||r.right>Math.min(mr.right,vw)+1),hit:h.ok||p.classList.contains('collapsed'),by:h.by,font:parseFloat(getComputedStyle(p).fontSize)};});
   out.mapVisibleFraction=mr&&mr.width*mr.height?Math.round((mr.width*mr.height-area(inter(mr,panel)))/(mr.width*mr.height)*100):null;
   // Text size: every visible text node's element, except AMap's own copyright line.
   const small=[];
@@ -118,7 +118,7 @@ function judge(size,state,m,ctx){
   if(['C1','C2'].includes(state)){
     const key=`${size.w}x${size.h}`,first=m.cards[0];
     const card=first?`${first.name} ${first.rect?.join(',')}；#results 可见高度 ${m.resultsVisibleHeight}px`:`没有卡片；#results 可见高度 ${m.resultsVisibleHeight}px`;
-    const need=['320x568','360x640','667x375','844x390','932x430'].includes(key)?'duration':size.h>=664&&size.h>size.w?'full':size.w>=1440&&size.h>=900?2:1;
+    const need=['320x568','360x640','568x320','667x375','844x390','932x430'].includes(key)?'duration':size.h>=664&&size.h>size.w?'full':size.w>=1440&&size.h>=900?2:1;
     if(need==='duration'&&!first?.duration)add('c 第一张卡的大字时长可见',`不可见（${first?.durationBy||'无'}）`,card);
     if(need==='full'&&!first?.full)add('c 第一张卡（含按钮）完整可见',first?`不完整，遮挡：${first.covered.join('、')||'超出面板'}`:'没有卡片',card);
     if(typeof need==='number'&&m.fullCards<need)add(`c 至少 ${need} 张完整卡`,`${m.fullCards} 张`,card);
@@ -131,6 +131,10 @@ function judge(size,state,m,ctx){
     if(out.length)add('d 出发点和上限内的点在可见地图区内',`${need.length-out.length}/${need.length} 在可见区`,out.map(p=>`${p.text||'·'}@${p.center}`).join('；'));
     // A full label's centre must be the label itself; a label shrunk to a dot may sit under others, never on top of
     // a time (live 2026-12-10, 390 wide: 周庄's dot covered 同里's "1小时41分").
+    // The whole label, not just its centre, stays on screen (Codex acceptance 2026-12-11: "清西陵 2小时54分" began at
+    // -31px on 320–412 wide phones while its centre was inside).
+    const cut=need.filter(p=>p.inMap&&!p.collapsed&&p.clipped);
+    if(cut.length)add('d 上限内的标签整段在屏幕内',`${cut.length} 个被切`,cut.map(p=>`${p.text}@${p.center}`).join('；'));
     const bad=m.pins.filter(p=>p.inMap&&!p.hit);
     if(bad.length)add('d 标签没被压住',`${bad.length} 个被压住`,bad.map(p=>`${p.text||'·'} 被 ${p.by}`).join('；'));
     if(!m.compact)for(const [s,t] of Object.entries(m.tools))if(!(t.visible&&t.hit))add('f 缩放和“显示全部地点”可点',t.visible?`中心被 ${t.by} 挡住`:'不可见',s);

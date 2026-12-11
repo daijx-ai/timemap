@@ -48,7 +48,7 @@ Cloudflare Worker（lib/app.mjs，本机用 server.mjs 跑同一份代码）
 - 铁路车程是高德返回的参考值，具体车次、票价、余票以 12306 为准；时间地图不推算几点到达。
 - 高德在部分路线上不返回高铁方案，或直查给的是慢车、下车后接公交。时间地图会取高德给出的下车站、再查到该站最快的高铁并改按打车接驳；仍没有铁路时用 AI 提示的火车站兜底，并始终与自驾时间比较。特别慢的线路（例如要坐船上岛）标“仅供参考”。
 - 天气只有出发前 4 天内的预报。
-- 单程时间按门到门计算。自驾时间就是高德的驾车时长；坐高铁的路线，到站后总共留足 30 分钟进站（高德算出的候车时间也算在内，不够才补）。自驾预算不含油费。
+- 单程时间按门到门计算。自驾时间就是高德的驾车时长；坐高铁或火车的路线，到站后总共留足 30 分钟进站（高德算出的候车时间也算在内，不够才补）。自驾预算不含油费。
 - 目前不含航班、食宿和门票。
 
 ## 本地运行
@@ -61,9 +61,9 @@ npm start              # http://127.0.0.1:4317
 npm test               # 隔离测试，不发真实网络请求
 ```
 
-界面检查（需要 Playwright 和 Chromium，接口全部用录制数据，不消耗额度）：先 `npm start`，再运行
-`node test/e2e/matrix.mjs http://127.0.0.1:4317`（26 种屏幕尺寸 × 8 个状态的布局检查）和
-`node test/e2e/flows.mjs http://127.0.0.1:4317`（26 种尺寸上的交互流程）。
+界面检查（需要 Playwright 和 Chromium，接口全部用录制数据，不消耗额度）：先 `npm i --no-save playwright` 并 `npx playwright install chromium`（已有浏览器可改设 `CHROME_PATH`），`npm start` 后运行
+`node test/e2e/matrix.mjs http://127.0.0.1:4317`（28 种屏幕尺寸 × 8 个状态的布局检查）和
+`node test/e2e/flows.mjs http://127.0.0.1:4317`（28 种尺寸上的交互流程）。
 推荐质量实测会请求真实接口：`PORT=4317 node test/e2e/quality.mjs --live`。
 
 部署到 Cloudflare Workers：`npx wrangler@4 deploy`，并用 `npx wrangler@4 secret put 名称` 写入同名密钥。

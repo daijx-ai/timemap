@@ -10,8 +10,8 @@ const DIR=path.join(path.dirname(fileURLToPath(import.meta.url)),'fixtures');
 export const COMPACT_MQ='(max-width:899px), (orientation:landscape) and (max-height:500px)';
 // The 24 audited windows plus 390×664 (iPhone 14 in Safari with bars shown) and 834×1194 (iPad Pro 11").
 export const SIZES=[
-  ['phone-se1',320,568,true],['android-s',360,640,true],['android-tall',360,780,true],['iphone8',375,667,true],['iphone14',390,844,true],['iphone14-safari',390,664,true],['iphone-plus',414,896,true],['iphone-max',430,932,true],
-  ['phone-land-s',667,375,true],['phone-land',844,390,true],['phone-land-max',932,430,true],
+  ['phone-se1',320,568,true],['android-s',360,640,true],['android-tall',360,780,true],['iphone8',375,667,true],['iphone14',390,844,true],['iphone14-safari',390,664,true],['android-l',412,915,true],['iphone-plus',414,896,true],['iphone-max',430,932,true],
+  ['phone-land-se',568,320,true],['phone-land-s',667,375,true],['phone-land',844,390,true],['phone-land-max',932,430,true],
   ['ipad-mini-p',744,1133,true],['ipad-p',768,1024,true],['ipad-air-p',820,1180,true],['ipad-pro11-p',834,1194,true],['ipad-l',1024,768,true],['ipad-air-l',1180,820,true],['ipad-pro-p',1024,1366,true],
   ['edge-760',760,900,false],['edge-761',761,900,false],['narrow-900',900,700,false],
   ['laptop-1280',1280,720,false],['laptop-1366',1366,768,false],['mac-1440',1440,900,false],['fhd-1920',1920,1080,false],['qhd-2560',2560,1440,false],

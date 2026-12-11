@@ -253,7 +253,7 @@ const FLOWS={
       await page.locator('#saved-list .saved-row').filter({hasText:`从${s2.origin.name}出发`}).locator('button',{hasText:'重新打开'}).click();
       await page.waitForSelector('#result-section:not([hidden])');
       const fb=await page.textContent('#feedback');
-      c('A11 重新打开时提示“这是之前查过的结果，车次和路况可能有变，出发前再查一次。”',fb==='这是之前查过的结果，车次和路况可能有变，出发前再查一次。',fb);
+      c('A11 重新打开时提示“之前查过的结果，出发前请再查一次。”',fb==='之前查过的结果，出发前请再查一次。',fb);
       const p=s2.prefs,want=`从${s2.origin.name}出发 · ${DAYS_LABEL[p.days]} · 单程 ${p.hours} 小时内 · ${MODE_LABEL[p.mode]} · ${p.styles.map(x=>STYLE_LABEL[x]).join('、')}`;
       const st=await page.evaluate(q=>({preview:document.querySelector('#prefs-preview').textContent,origin:document.querySelector('#origin-chosen-name').textContent,compact:matchMedia(q).matches,mapMode:document.querySelector('#explore').classList.contains('map-mode'),title:document.querySelector('#results-title').textContent}),COMPACT_MQ);
       c('d 左栏出发地和条件与打开的会话一致',st.preview===want&&st.origin===s2.origin.name,`${st.preview} ≠ ${want}`);
@@ -352,7 +352,7 @@ const FLOWS={
         c(`A3 ${key} 返程也只有一行“进站候车”，紧挨在车次前`,one(ret.rows)&&rk>=0&&rt===rk+1,ret.rows.join(' / '));
         // A4: a card that goes by rail keeps the 12306 link and the station note.
         const foot=await page.evaluate(k=>{const card=[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key===k);return {links:[...card.querySelectorAll('.how-body .route-actions a')].map(a=>a.textContent.trim()),fine:card.querySelector('.how-body .fineprint')?.textContent||''};},key);
-        c(`A4 ${key} 坐火车的卡有 12306 链接和进站说明`,foot.links.includes('12306 查车次')&&foot.fine.includes('坐高铁的路线已留足 30 分钟进站时间 · 车次以 12306 为准'),JSON.stringify(foot));
+        c(`A4 ${key} 坐火车的卡有 12306 链接和进站说明`,foot.links.includes('12306 查车次')&&/坐(高铁|火车|高铁\/火车)的路线已留足 30 分钟进站时间 · 车次以 12306 为准/.test(foot.fine),JSON.stringify(foot));
       }
       const st=await outboundCheck(page,'清西陵');
       // AMap's wait is 2002 s, already over 30 minutes, so nothing is added; rows round together, so it reads 33 or 34

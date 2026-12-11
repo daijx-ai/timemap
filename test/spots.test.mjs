@@ -404,3 +404,10 @@ test('findSpots skips places within 2 km of picked ones and of each other, and f
   const both=await findSpots(a,{city:'杭州',style:'test',styles,limit:2});
   assert.deepEqual(both.map(x=>x.name),['河坊街景区','南宋御街'],'清河坊 is 0.08 km from 河坊街');
 });
+
+test('with 优先高铁, a train within the limit is kept over a faster coach; otherwise the fastest route stays',async()=>{
+  const routes=()=>[rail(3000),bus(1000)];
+  assert.equal((await evaluateSpot(fake({routes}),{...input,prefer:'rail'},spot)).transit.rail,true);
+  assert.equal((await evaluateSpot(fake({routes}),input,spot)).transit.rail,false);
+  assert.equal((await evaluateSpot(fake({routes:()=>[rail(9000),bus(1000)]}),{...input,prefer:'rail'},spot)).transit.rail,false,'a train over the limit does not replace the coach');
+});

@@ -402,3 +402,14 @@ details.direct[open] #direct-results{min-height:min(60dvh,360px)}
   /* B7: the number of saved results as a small badge, only when there are any. */
   nav .count{display:grid;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--blue);color:#fff;font-size:11px;line-height:16px}
 }
+/* Short landscape phones (568×320): the fixed heading left about 160px for cards, and the legend covered places.
+   The whole panel scrolls instead, the line key goes (the map shows the lines), and so does the legend: the time
+   colours are the group headings in the list (Codex acceptance 2026-12-11). */
+@media (orientation:landscape) and (max-height:500px){
+  .result-panel:not([hidden]){display:block!important;overflow-y:auto!important}
+  .result-panel #results{overflow:visible;min-height:0;margin:0;padding:0 0 8px}
+  .result-panel .next-round{max-height:none;overflow:visible}
+  .results-heading .line-key,#result-meta{display:none}
+  .explore-has-results .map-legend{display:none!important}
+  .map-progress .ap-steps>li{white-space:nowrap}
+}
