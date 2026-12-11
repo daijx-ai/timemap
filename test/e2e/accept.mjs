@@ -44,7 +44,7 @@ R.F_directions=await p.$$eval('.next-chips button',x=>x.map(b=>b.innerText));R.F
 await fit('results');
 // G: preferences feedback (喜欢这类 / 不想去) and the second round
 await p.click('.spot-card .spot-actions button');R.G_liked=await p.textContent('.next-title');
-await p.locator('.spot-card:not(.rejected)').nth(1).getByRole('button',{name:'不想去'}).click({timeout:5000}).catch(()=>{});R.G_rejectedShown=await p.$$eval('.spot-card.rejected',x=>x.length);
+await p.locator('.spot-card:not(.rejected)').filter({has:p.getByRole('button',{name:'不想去'})}).filter({visible:true}).nth(1).getByRole('button',{name:'不想去'}).click({timeout:5000}).catch(e=>{R.G_rejectError=String(e.message).split('\n')[0];});R.G_rejectedShown=await p.$$eval('.spot-card.rejected',x=>x.length);
 const firstRound=await p.$$eval('.spot-card :is(h4,h3)',x=>x.map(e=>e.textContent.trim()));// textContent: names in the folded over-limit group have no innerText
 await p.click('.next-chips button');await p.waitForSelector('#ask-log > p.done',{state:'detached',timeout:20000});
 await p.waitForSelector('#ask-log > p.done, #ask-log > p.error',{timeout:240000,state:'attached'});await p.waitForTimeout(1500);

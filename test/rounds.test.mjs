@@ -321,6 +321,8 @@ test('from round 2 the profile line reads 多找「…」这类，避开「…�
  const llm=fakeLlm({candidates:[{spot:'灵山大佛',city:'无锡'}]});
  const r=await planSpots({amap:fakeAmap(),llm,origin:shanghai,prefs,round:{number:2,liked:[{name:'乌镇西栅'}],rejected:[{name:'西湖'}]},now:'2099-09-23T10:00'});
  assert.equal(r.profile,'按你的反馈：多找「乌镇西栅」这类，避开「西湖」');
+ const none=await planSpots({amap:fakeAmap(),llm,origin:shanghai,prefs,round:{number:2,liked:[{name:'乌镇西栅'}],rejected:[],shown:[{name:'乌镇西栅'},{name:'西湖'}]},now:'2099-09-23T10:00'});
+ assert.equal(none.profile,'按你的反馈：多找「乌镇西栅」这类，不重复已看过的地方','a liked place is never listed as one to avoid');
 });
 
 test('a part of a larger place is named as that part, and the AI text about the whole place is left out',async()=>{
