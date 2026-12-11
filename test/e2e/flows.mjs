@@ -437,6 +437,10 @@ const FLOWS={
       const sel=await page.evaluate(k=>({active:[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key===k)?.classList.contains('active'),seeAll:!document.querySelector('#see-all')?.hidden}),keys[0]);
       c('o 对别的卡点“不想去”，已选中的地方保持选中',sel.active===true&&sel.seeAll,JSON.stringify(sel));
       await page.locator('#close-results').click();await sleep(1800);
+      // pins=0 in long full runs was the map SDK still loading, not places off screen: wait for it, and say so if it never comes.
+      const ready=await page.waitForSelector('#map-sdk .pin',{state:'attached',timeout:20000}).then(()=>true,()=>false);
+      if(!ready){c('o 地图加载出来才能看地点',false,'20 秒内地图上没有任何标记');return;}
+      await sleep(600);
       const v=await pinsVisible(page);
       c('o 收起结果后，上限内的地点都在地图可见区',v.pins>=3&&!v.bad.length,`pins=${v.pins} 不可见：${v.bad.join('；')}`);
       check(size,'reframe','无页面报错',!run.errors.length,run.errors.join(' | '));
