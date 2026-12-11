@@ -36,12 +36,24 @@ function limiter(env,ctx) {
   };
 }
 
+// Place searches kept 30 days in the same KV as the counters, under a hashed key (KV keys are at most 512 bytes).
+// A miss or a KV error only means asking AMap again; writes run after the response (ctx.waitUntil).
+const POI_TTL=30*86400;
+function placeStore(env,ctx) {
+  if(!env.USAGE)return null;
+  const id=async key=>'poi:'+[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  return {
+    async get(key){try{return await env.USAGE.get(await id(key),'json');}catch(e){console.warn('poi get failed',e?.message);return null;}},
+    put(key,value){const write=(async()=>{try{await env.USAGE.put(await id(key),JSON.stringify(value),{expirationTtl:POI_TTL});}catch(e){console.warn('poi put failed',e?.message);}})();if(ctx?.waitUntil)ctx.waitUntil(write);return write;},
+  };
+}
+
 export default {
   async fetch(request,env,ctx) {
     const handler=createHandler({
         readConfig:()=>({webKey:env.AMAP_WEB_SERVICE_KEY||'',jsKey:env.AMAP_JS_KEY||'',securityCode:env.AMAP_JS_SECURITY_CODE||'',deepseekKey:env.DEEPSEEK_API_KEY||'',deepseekModel:env.DEEPSEEK_MODEL||''}),
         origins:String(env.ALLOWED_ORIGINS||'').split(',').map(s=>s.trim()).filter(Boolean),
-        limit:limiter(env,ctx),shared,
+        limit:limiter(env,ctx),shared,store:placeStore(env,ctx),
       });
     const response=(await handler(request))||await env.ASSETS.fetch(request);
     const out=new Response(response.body,response);

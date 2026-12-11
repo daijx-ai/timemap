@@ -411,3 +411,16 @@ test('with 优先高铁, a train within the limit is kept over a faster coach; o
   assert.equal((await evaluateSpot(fake({routes}),input,spot)).transit.rail,false);
   assert.equal((await evaluateSpot(fake({routes:()=>[rail(9000),bus(1000)]}),{...input,prefer:'rail'},spot)).transit.rail,false,'a train over the limit does not replace the coach');
 });
+
+test('place searches are kept in the long-lived store, so a fresh Worker does not ask AMap again',async()=>{
+  const kv=new Map(),store={async get(k){return kv.get(k)??null;},put(k,v){kv.set(k,structuredClone(v));return Promise.resolve();}};
+  let calls=0;const fetcher=async()=>{calls++;return {ok:true,json:async()=>({status:'1',pois:[{id:'1',name:'景点',location:'120,31',typecode:'110202'}]})};};
+  const first=new Amap({getKey:()=>'fake',interval:0,fetcher,store});
+  assert.equal((await first.placeText({keywords:'景点',region:'无锡'})).pois[0].name,'景点');
+  const fresh=new Amap({getKey:()=>'fake',interval:0,fetcher,store});
+  const again=await fresh.placeText({keywords:'景点',region:'无锡'});
+  assert.equal(calls,1,'the second instance read the store');assert.equal(again.pois[0].name,'景点');
+  const broken=new Amap({getKey:()=>'fake',interval:0,fetcher,store:{get:async()=>{throw new Error('KV down');},put(){return Promise.resolve();}}});
+  await broken.placeText({keywords:'景点',region:'无锡'});assert.equal(calls,2,'a store failure falls back to AMap');
+  await new Amap({getKey:()=>'fake',interval:0,fetcher,store}).search('无锡站');assert.equal(calls,3,'typed searches are not stored');
+});
