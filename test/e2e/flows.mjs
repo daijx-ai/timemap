@@ -457,15 +457,15 @@ const FLOWS={
       c('q 提示说明这是哪天的实测',/2026-12-11/.test(v.note||''),v.note);
       check(size,'example','无页面报错',!run.errors.length,run.errors.join(' | '));
     }finally{await run.close();}
-    // Out of rounds: the note itself offers the recorded result (user 2026-12-11: reviewers must not be turned away).
-    const run2=await open(size,'s6',{handlers:{plan:()=>({status:429,json:{error:{code:'DAILY_LIMIT',message:'今天的 AI 推荐次数已经用完，明天再来。可以先点开头例子旁的“看这次实测”，看一份完整的真实结果。'}}})}});
+    // AMap's quota used up: the note itself offers the recorded result (user 2026-12-11: reviewers must not be turned away).
+    const run2=await open(size,'s6',{handlers:{plan:()=>({status:502,json:{error:{code:'PROVIDER_LIMIT',message:'高德调用额度或频率受限，已停止本批查询。'}}})}});
     try{
       const p2=run2.page;await chooseCity(p2);await p2.locator('#ask-send').click();
       const btn=p2.locator('#feedback button',{hasText:'看这次实测'});await btn.waitFor({timeout:8000});
       if(!await btn.isVisible())await p2.evaluate(()=>document.querySelector('#feedback button')?.scrollIntoView());
       await btn.click();await p2.waitForSelector('#results .spot-card',{timeout:8000});
-      c('q 次数用完时，提示里的“看这次实测”能直接打开结果',(await p2.locator('#results .spot-card').count())===6,'');
-    }catch(e){c('q 次数用完时，提示里的“看这次实测”能直接打开结果',false,String(e.message).split('\n')[0]);}
+      c('q 高德额度用完时，提示里的“看这次实测”能直接打开结果',(await p2.locator('#results .spot-card').count())===6,'');
+    }catch(e){c('q 高德额度用完时，提示里的“看这次实测”能直接打开结果',false,String(e.message).split('\n')[0]);}
     finally{await run2.close();}
   },
   // p: when no place got a usable time, no summary request is sent and the line says so.

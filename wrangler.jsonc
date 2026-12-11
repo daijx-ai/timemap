@@ -5,13 +5,7 @@
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/_AMapService/*"] },
   "vars": {
     "ALLOWED_ORIGINS": "https://timemap.daijx.com",
-    "DEEPSEEK_MODEL": "deepseek-chat",
-    // AI rounds. The month protects AMap's 5000 keyword searches a month (about 15 a round, the rest kept for typing
-    // and station lookups; past 5000 AMap stops the account until the month ends). The day and each network's share
-    // are wide so reviewers on one office network are not turned away (user 2026-12-11).
-    "AI_MONTHLY_LIMIT": "200",
-    "AI_DAILY_LIMIT": "60",
-    "AI_VISITOR_DAILY_LIMIT": "30"
+    "DEEPSEEK_MODEL": "deepseek-chat"
   },
   "ratelimits": [
     { "name": "LOOKUP_RATE", "namespace_id": "4317", "simple": { "limit": 60, "period": 60 } },

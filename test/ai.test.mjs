@@ -49,26 +49,23 @@ test('HTTP plan, leg, return and finish work end to end; old endpoints are gone;
   for(const old of ['/api/query','/api/candidates','/api/ask'])assert.equal((await post(on,old,{})).status,404);
 });
 
-test('Worker enforces origin, per-visitor and daily AI limits before calling providers',async t=>{
+test('Worker enforces origin and the per-minute limit, and has no daily or monthly round cap',async t=>{
   noNetwork(t);
-  const kv=new Map(),env={ALLOWED_ORIGINS:'https://timemap.daijx.com',AI_DAILY_LIMIT:'1',DEEPSEEK_API_KEY:'',AI_RATE:{limit:async()=>({success:true})},USAGE:{get:async k=>kv.get(k)??null,put:async(k,v)=>{kv.set(k,v);}},ASSETS:{fetch:async()=>new Response('asset')}};
+  const kv=new Map(),env={ALLOWED_ORIGINS:'https://timemap.daijx.com',DEEPSEEK_API_KEY:'',AI_RATE:{limit:async()=>({success:true})},USAGE:{get:async k=>kv.get(k)??null,put:async(k,v)=>{kv.set(k,v);}},ASSETS:{fetch:async()=>new Response('asset')}};
   const req=(p,init={})=>new Request('https://timemap.daijx.com'+p,{method:'POST',headers:{'content-type':'application/json',...init.headers},body:JSON.stringify({origin:shanghai})});
   assert.equal((await worker.fetch(req('/api/ask/plan',{headers:{origin:'https://evil.invalid'}}),env)).status,403);
-  assert.equal((await worker.fetch(req('/api/ask/plan'),env)).status,503);assert.equal(kv.size,0);
+  assert.equal((await worker.fetch(req('/api/ask/plan'),env)).status,503);
   env.DEEPSEEK_API_KEY='sk-test';env.AMAP_WEB_SERVICE_KEY='';
-  const first=await worker.fetch(req('/api/ask/plan'),env);assert.notEqual(first.status,429);await first.text();
-  const second=await worker.fetch(req('/api/ask/plan'),env);assert.equal(second.status,429);assert.equal(JSON.parse(await second.text()).error.code,'DAILY_LIMIT');
-  kv.clear();env.AI_DAILY_LIMIT='5';env.AI_VISITOR_DAILY_LIMIT='1';
-  const from=ip=>new Request('https://timemap.daijx.com/api/ask/plan',{method:'POST',headers:{'content-type':'application/json','cf-connecting-ip':ip},body:JSON.stringify({origin:shanghai})});
-  await (await worker.fetch(from('1.1.1.1'),env)).text();
-  const again=await worker.fetch(from('1.1.1.1'),env);assert.equal(again.status,429);assert.match(JSON.parse(await again.text()).error.message,/这个网络今天的 1 次/);
-  assert.notEqual((await worker.fetch(from('2.2.2.2'),env)).status,429,'another visitor still has a round');
-  kv.clear();env.AI_VISITOR_DAILY_LIMIT='';
+  // Only the owner and the reviewers use it (user 2026-12-11): 30 rounds from one network all go through.
+  for(let i=0;i<30;i++){const r=await worker.fetch(req('/api/ask/plan'),env);assert.notEqual(r.status,429,`round ${i+1}`);await r.text();}
+  assert.equal([...kv.keys()].filter(k=>/^ai:/.test(k)).length,0,'no round counter is kept');
   const noOrigin=new Request('https://timemap.daijx.com/api/ask/plan',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({})});
-  assert.equal((await worker.fetch(noOrigin,env)).status,400);assert.equal(kv.size,0,'a request without an origin does not count');
-  env.AI_RATE={limit:async()=>({success:false})};env.AI_DAILY_LIMIT='0';
-  assert.equal((await worker.fetch(req('/api/ask/plan'),env)).status,429);
+  assert.equal((await worker.fetch(noOrigin,env)).status,400);
+  env.AI_RATE={limit:async()=>({success:false})};
+  const fast=await worker.fetch(req('/api/ask/plan'),env);assert.equal(fast.status,429);assert.equal((await fast.json()).error.code,'RATE_LIMITED');
   const page=await worker.fetch(new Request('https://timemap.daijx.com/'),env);assert.equal(await page.text(),'asset');assert.ok(page.headers.get('content-security-policy'));
+  const vars=wranglerVars();
+  for(const k of ['AI_DAILY_LIMIT','AI_VISITOR_DAILY_LIMIT','AI_MONTHLY_LIMIT'])assert.equal(vars[k],undefined,`${k} came back in wrangler.jsonc`);
 });
 
 // Production vars from wrangler.jsonc (whole-line // comments allowed).
@@ -79,29 +76,9 @@ const trip={mode:'discover',originText:'上海市中心',destinationText:'',orig
 const lingshan={name:'灵山大佛',location:'120.10,31.43',citycode:'0510',adcode:'320200',address:''};
 const workerPost=(p,data)=>new Request('https://timemap.daijx.com'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)});
 
-test('Worker lets the round through when the KV counter fails (same key twice in 1 s, or the daily write quota)',async t=>{
-  const net=noNetwork(t),warn=t.mock.method(console,'warn',()=>{});
-  const kv=new Map(),env={...wranglerVars(),DEEPSEEK_API_KEY:'sk-test',AMAP_WEB_SERVICE_KEY:'',AI_RATE:allow,USAGE:{get:async k=>kv.get(k)??null,put:async()=>{throw new Error('KV PUT failed: 429 Too Many Requests');}}};
-  const pending=[];
-  for(const ctx of [undefined,{waitUntil:p=>pending.push(p)}]){
-    const r=await worker.fetch(workerPost('/api/ask/plan',{origin:shanghai}),env,ctx),body=await r.json();
-    assert.notEqual(r.status,500);assert.notEqual(body.error?.code,'DAILY_LIMIT');assert.notEqual(body.error?.code,'INTERNAL');
-  }
-  await assert.doesNotReject(pending[0]);
-  env.USAGE.get=async()=>{throw new Error('KV GET failed: 503');};
-  const r=await worker.fetch(workerPost('/api/ask/plan',{origin:shanghai}),env);
-  assert.notEqual(r.status,500);assert.notEqual((await r.json()).error?.code,'DAILY_LIMIT');
-  assert.equal(net.filter(u=>u.startsWith('https://api.deepseek.com/')).length,3,'each round went on to the AI step');
-  assert.equal(warn.mock.calls.filter(c=>/^usage (get|put) failed/.test(c.arguments[0])).length,12,'each KV failure is logged (three counters: the visitor, the day, the month)');
-});
 
-test('Worker hands the KV count to ctx.waitUntil so the visitor does not wait for the write',async t=>{
-  noNetwork(t);
-  const kv=new Map(),pending=[],env={...wranglerVars(),DEEPSEEK_API_KEY:'sk-test',AI_RATE:allow,USAGE:{get:async k=>kv.get(k)??null,put:async(k,v)=>{kv.set(k,v);}}};
-  await (await worker.fetch(workerPost('/api/ask/plan',{origin:shanghai}),env,{waitUntil:p=>pending.push(p)})).text();
-  assert.equal(pending.length,1);await pending[0];
-  assert.deepEqual([...kv.values()],['1','1','1'],'the visitor, the day and the month are all counted');
-});
+
+
 
 test('Worker never reads or writes the KV counter for place routes; LEG_RATE alone limits them',async t=>{
   noNetwork(t);
@@ -139,15 +116,4 @@ test('Local server builds a handler per request like the Worker: lookups run sid
   assert.equal(keywords.length,2,'the cache is shared across requests');
 });
 
-// The month guards AMap's monthly keyword-search quota; the day and each network are wide for reviewers (user 2026-12-11).
-test('the monthly cap refuses a round once reached, and a refused round is not counted',async t=>{
-  noNetwork(t);
-  const kv=new Map(),env={...wranglerVars(),DEEPSEEK_API_KEY:'sk-test',AMAP_WEB_SERVICE_KEY:'',AI_RATE:allow,AI_MONTHLY_LIMIT:'2',USAGE:{get:async k=>kv.get(k)??null,put:async(k,v)=>{kv.set(k,v);}}};
-  for(let i=0;i<2;i++)assert.notEqual((await worker.fetch(workerPost('/api/ask/plan',{origin:shanghai}),env)).status,429);
-  const r=await worker.fetch(workerPost('/api/ask/plan',{origin:shanghai}),env);
-  assert.equal(r.status,429);assert.match((await r.json()).error.message,/这个月的 AI 推荐次数已经用完.*看这次实测/);
-  const month=[...kv.keys()].find(k=>/^ai:\d{4}-\d{2}$/.test(k));assert.equal(kv.get(month),'2');
-  const {AI_MONTHLY_LIMIT,AI_DAILY_LIMIT,AI_VISITOR_DAILY_LIMIT}=wranglerVars();
-  assert.ok(+AI_VISITOR_DAILY_LIMIT>=30&&+AI_DAILY_LIMIT>=60,'reviewers on one office network share an IP');
-  assert.ok(+AI_MONTHLY_LIMIT*15<=4000,'about 15 keyword searches a round must stay under the 5000 a month, with room for typing');
-});
+

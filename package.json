@@ -1,5 +1,5 @@
 {
-  "name": "time-map", "version": "0.8.4", "private": true, "type": "module",
+  "name": "time-map", "version": "0.8.5", "private": true, "type": "module",
   "description": "个人跨城时间地图", "engines": {"node": ">=22"},
   "scripts": {"start": "node server.mjs", "dev": "node --watch server.mjs", "test": "node --test test/*.test.mjs", "check": "for f in server.mjs worker.mjs lib/*.mjs public/app.js public/map.js public/format.js public/examples.js; do node --check $f || exit 1; done"}
 }
