@@ -97,7 +97,9 @@ test('verifySpot excludes junk, unrelated types, mismatched names and invalid lo
 });
 
 test('verifySpot accepts cultural POIs and food streets without scenic typecodes',async()=>{
-  for(const p of [poi({name:'博物馆',typecode:'140000'}),poi({name:'美食街',typecode:'050000'}),poi({name:'江南古城',typecode:''}),poi({name:'江南古镇',typecode:''})])assert.ok(await verifySpot(places([p]),{name:p.name,city:'无锡'}));
+  for(const p of [poi({name:'博物馆',typecode:'140100'}),poi({name:'美食街',typecode:'050000'}),poi({name:'江南古城',typecode:''}),poi({name:'江南古镇',typecode:''})])assert.ok(await verifySpot(places([p]),{name:p.name,city:'无锡'}));
+  // Schools, training centres and driving schools are 14xx too (Gemini review 2026-12-11).
+  for(const p of [poi({name:'无锡中学',typecode:'141202'}),poi({name:'无锡驾校',typecode:'141500'})])assert.equal(await verifySpot(places([p]),{name:p.name,city:'无锡'}),null);
 });
 
 test('verifySpot returns null for no results and ordinary provider errors',async()=>{
@@ -434,4 +436,28 @@ test('with 优先高铁, a train within the limit also wins through the planner 
   assert.equal((await returnLeg(back,{...input,prefer:'rail'},spot)).transit.rail,true);
   assert.equal((await returnLeg(fake({routes:()=>[bus(1000),rail(2000)]}),input,spot)).transit.rail,false);
   assert.equal((await returnLeg(fake({routes:()=>[bus(1000),rail(9000)]}),{...input,prefer:'rail'},spot)).transit.rail,false,'a train over the limit does not replace the coach');
+});
+
+test('on the way back from a station, the taxi to it counts when judging whether the train fits the limit',async()=>{
+  // Limit 2 h: train 5400 + 1800 station time + taxi (1200+600) = 9000 > 7200, so the 4000 coach stays.
+  const a=fake({routes:()=>[bus(4000),rail(5400)],drive:(f,t)=>t===station?{duration:1200}:{duration:3000}});
+  assert.equal((await returnLeg(a,{...input,prefer:'rail'},spot,{via:'station',station})).transit.rail,false);
+  const b=fake({routes:()=>[bus(4000),rail(3000)],drive:(f,t)=>t===station?{duration:600}:{duration:3000}});
+  assert.equal((await returnLeg(b,{...input,prefer:'rail'},spot,{via:'station',station})).transit.rail,true,'3000+1800+1200 fits');
+});
+
+test('calls to one AMap service are kept twice the interval apart, other services once',async()=>{
+  const times=[];const fetcher=async url=>{times.push([new URL(url).pathname,performance.now()]);return {ok:true,json:async()=>({status:'1',pois:[],route:{transits:[]}})};};
+  const a=new Amap({getKey:()=>'fake',interval:30,fetcher});
+  await a.placeText({keywords:'甲'});await a.placeText({keywords:'乙'});await a.search('丙丙');await a.placeText({keywords:'丁'});
+  const gap=(i,j)=>times[j][1]-times[i][1];
+  assert.ok(gap(0,1)>=58,`same service ${gap(0,1).toFixed(0)}ms apart`);
+  assert.ok(gap(1,2)>=28&&gap(1,2)<58,`another service ${gap(1,2).toFixed(0)}ms apart`);
+  assert.ok(gap(1,3)>=58,'the same service again after another one');
+});
+
+test('a driving card asks only for the drive back',async()=>{
+  const a=fake({routes:()=>[bus(1000)],drive:()=>({duration:3000})});
+  const r=await returnLeg(a,input,spot,{driveOnly:true});
+  assert.equal(a.calls.filter(c=>c.kind==='transit').length,0);assert.equal(r.transit,null);assert.equal(r.drive.seconds,3000);
 });

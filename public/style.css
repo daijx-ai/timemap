@@ -213,7 +213,9 @@ details.direct{margin-top:6px;border-top:1px solid var(--line);padding-top:4px}d
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .panel-intro .example-line{margin:6px 0 0;font-size:12px;color:var(--muted);line-height:1.6}
 .example-line b{color:var(--ink);font-weight:650}
-.ask-cta{position:sticky;bottom:0;z-index:3;background:#fff;padding:10px 14px calc(8px + env(safe-area-inset-bottom));margin:0 -14px -14px;box-shadow:0 -10px 14px #fff;border-radius:0 0 14px 14px}
+.ask-cta{position:sticky;bottom:0;z-index:3;background:#fff;padding:10px 14px calc(8px + env(safe-area-inset-bottom));margin:0 -14px -14px;box-shadow:0 -10px 14px #fff,0 26px 0 #fff;border-radius:0 0 14px 14px}
+/* The second shadow paints the planner's bottom padding (16–18px) white below the stuck button, where scrolled options
+   showed through (Gemini review 2026-12-11). */
 dialog .data-notes{margin:0 0 12px;padding-left:18px;font-size:12px;line-height:1.85;color:#5f6b7a}
 #feedback{z-index:5}
 /* A toast uses the legend's strip, which map framing keeps clear of labels; the legend steps aside meanwhile. */
@@ -413,3 +415,7 @@ details.direct[open] #direct-results{min-height:min(60dvh,360px)}
   .explore-has-results .map-legend{display:none!important}
   .map-progress .ap-steps>li{white-space:nowrap}
 }
+
+/* "看这次实测" in the example line: a text button, no box. */
+.example-open{min-height:0;padding:0 0 0 6px;font-size:12px;color:var(--blue);background:none;text-decoration:underline;text-underline-offset:2px;display:inline}
+.example-open:hover{background:none;color:var(--blue-hover)}

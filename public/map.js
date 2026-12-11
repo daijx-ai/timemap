@@ -250,7 +250,11 @@ export class InteractiveMap {
   // of a time (live 2026-12-10, 390 wide: a dot over "1小时41分" read "1/•41分").
   declutter() {
     if(!this.ready||!this.pins.length)return;
-    const kept=[];
+    // The zoom buttons, the data-info button and a side panel count as kept boxes: a label the framing could not move
+    // clear of them (900×700 leaves too little map) becomes a dot instead of hiding under them (Gemini review 2026-12-11).
+    const box=this.container.getBoundingClientRect();
+    const kept=[...['.map-toolbar','#about-data'].map(sel=>document.querySelector(sel)),...['#result-section','#planner'].map(sel=>document.querySelector(sel)).filter(el=>['left','right'].includes(occlusion(el,box)?.side))]
+      .map(el=>el?.getBoundingClientRect()).filter(r=>r&&r.width&&r.height);
     for(const pin of [...this.pins].sort((a,b)=>a.rank-b.rank||a.index-b.index)){
       pin.el.classList.remove('collapsed');pin.el.style.transform='';
       const r=pin.el.getBoundingClientRect();if(!r.width)continue;

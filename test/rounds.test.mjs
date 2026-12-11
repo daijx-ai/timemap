@@ -346,3 +346,12 @@ test('null preferences and round read as defaults instead of failing after the r
  assert.deepEqual(cleanPrefs(null).styles,['classic']);assert.equal(cleanPrefs('x').hours,3);
  assert.deepEqual(cleanRound(null).liked,[]);assert.equal(cleanRound(7).number,1);
 });
+
+test('with 优先高铁 the summary leads with a place reached by train when one fits',async()=>{
+  const {selectHero}=await import('../lib/ai.mjs');
+  const p=(name,mode,rail,min,km,level=null)=>({name,mode,rail,oneWayMinutes:min,straightKm:km,fits:true,contrast:true,level});
+  const places=[p('平江路','drive',false,153,180,'5A'),p('阿育王寺','transit',true,156,190),p('天童寺','transit',true,166,160)];
+  assert.equal(selectHero(places,'rail').name,'阿育王寺');
+  assert.equal(selectHero(places,'any').name,'平江路');
+  assert.equal(selectHero([p('平江路','drive',false,153,180)],'rail').name,'平江路','no train place: the rest still count');
+});

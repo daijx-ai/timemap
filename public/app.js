@@ -1,6 +1,6 @@
-import {InteractiveMap} from './map.js?v=0.8.2';
-import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.8.2';
-import {examplesFor} from './examples.js?v=0.8.2';
+import {InteractiveMap} from './map.js?v=0.8.3';
+import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.8.3';
+import {examplesFor} from './examples.js?v=0.8.3';
 const $=s=>document.querySelector(s);
 // Compact layout, shared with style.css (contract C1): phones, portrait tablets up to 899px and short landscape screens.
 const COMPACT_MQ='(max-width:899px), (orientation:landscape) and (max-height:500px)';const isCompact=()=>matchMedia(COMPACT_MQ).matches;
@@ -327,7 +327,10 @@ async function runRound({direction='',label=''}){
 const trainsOf=t=>Array.isArray(t?.trains)&&t.trains.length?t.trains:null;
 // G, C and D trains are high-speed; anything else (K, T, Z…) is an ordinary train.
 const railWord=t=>{const n=trainsOf(t)??t?.routes?.[0]?.legs?.filter(l=>l.mode==='铁路').map(l=>l.name);return n?.length?(n.every(v=>/^[GCD]/i.test(v))?'高铁':'火车'):'高铁/火车';};
-const TRANSIT_TEXT=t=>!t?'公共交通':t.via==='station'?(railWord(t)==='火车'?'火车+打车':'高铁+打车'):t.rail?railWord(t):'公共交通';
+// AMap's own route may end with a long taxi (G7800 then 44 minutes from 宜兴站, Gemini review 2026-12-11): it reads
+// "高铁+打车" like the station routes, and its fare includes that taxi.
+const withTaxi=t=>!!t?.routes?.[0]?.legs?.some(l=>l.mode==='出租车');
+const TRANSIT_TEXT=t=>!t?'公共交通':t.via==='station'||t.rail&&withTaxi(t)?(railWord(t)==='火车'?'火车+打车':'高铁+打车'):t.rail?railWord(t):'公共交通';
 // A slow answer keeps its real name: G, C and D trains are never called "慢车" (live 2026-12-10: G3078 to 惠州北 was).
 function transitName(l,prefMode){const t=l.transit;if(isSlow(l))return t.rail?TRANSIT_TEXT(t):'公交换乘';if(prefMode==='rail'&&t.rail===false)return '公共交通（没查到高铁）';return TRANSIT_TEXT(t);}
 const modeName=(l,p,prefMode)=>p.mode==='drive'?'自驾':transitName(l,prefMode);
@@ -375,7 +378,11 @@ function renderSession(fit=false,{reveal=false}={}){
     const timed=r.spots.some(x=>x.status!=='rejected'&&x.leg&&pick(s,x).seconds!=null);
     head.push(node('p',{class:'summary-line'},r.summary===null?(unsettled(r)?'正在逐个核对单程时间…':'时间都查好了，正在写总结、查天气…'):r.summary||(timed?`共 ${r.spots.length} 个地方，按单程时间排好了。`:'这批都没查到可用的单程时间，换个方向或放宽条件再试试。')));
     const relaxers=noFitActions(s,r);if(relaxers)head.push(relaxers);
-    if(r.checked?.dropped?.length)head.push(node('details',{class:'check-log'},node('summary',{},`高德核对：筛掉 ${r.checked.dropped.length} 个`),node('ul',{},r.checked.dropped.map(d=>node('li',{},`${d.name}：${d.reason}`)))));
+    // The whole check stays on the result ("AI 提了 7 个，高德核对后留下 4 个，筛掉 3 个"), not only in the progress line
+    // that the finished round replaces (Gemini review 2026-12-11); the reasons open below.
+    if(r.checked?.proposed){const c=r.checked,filled=c.filled||0,kept=Math.max(0,(c.kept??r.spots.length)-filled),n=c.dropped?.length||0;
+      const line=`AI 提了 ${c.proposed} 个，高德核对后留下 ${kept} 个${filled?`，另按风格补 ${filled} 个`:''}${n?`，筛掉 ${n} 个`:''}`;
+      head.push(n?node('details',{class:'check-log'},node('summary',{},line),node('ul',{},c.dropped.map(d=>node('li',{},`${d.name}：${d.reason}`)))):node('p',{class:'check-log'},line));}
   }
   $('#results').replaceChildren(...head,...groupedCards(s,r));
   let restored=0;
@@ -510,10 +517,10 @@ function legLabel(leg){
   return leg.mode;
 }
 // shown: the rounded time this row displays so that the rows add up (routeRows); the leg's own time otherwise.
-function legView(leg,endName,shown=null){
+function legView(leg,endName,shown=null,startName=''){
   const label=legLabel(leg),name=leg.name||'',seat=leg.mode==='铁路'?seatText(leg.seats):'',sec=shown??leg.duration;
   const title=/^(地铁|轨道交通)/.test(name)||name.startsWith(leg.mode)||name.startsWith(label)||/接驳/.test(name)?name:`${label} · ${name}`;
-  return node('div',{class:'leg'},node('strong',{},title),leg.from||leg.to?node('p',{},`${leg.from||'出发'} → ${leg.to||endName||'目的地'}`):null,node('p',{},[sec!=null?duration(sec):'耗时未提供',seat].filter(Boolean).join(' · ')));
+  return node('div',{class:'leg'},node('strong',{},title),leg.from||leg.to?node('p',{},`${leg.from||startName||'出发'} → ${leg.to||endName||'目的地'}`):null,node('p',{},[sec!=null?duration(sec):'耗时未提供',seat].filter(Boolean).join(' · ')));
 }
 const stepRow=(title,text)=>node('div',{class:'leg'},node('strong',{},title),text?node('p',{},text):null);
 const NUM='①②③④⑤⑥⑦⑧';
@@ -544,7 +551,8 @@ function stationJourney(t,sp){
 // "进站候车", just before the first train; without a train AMap's wait is "候车" after the last leg. Rows round together
 // (splitMinutes); a row that rounds to 0 minutes is left out, except a train.
 const hasTrain=route=>(route?.legs||[]).some(g=>g.mode==='铁路');
-function routeRows(route,endName,lead=[],tail=[],station=0){
+// startName: where the first leg starts when AMap leaves it blank (a return taxi read "出发 → 宜兴", Gemini review).
+function routeRows(route,endName,lead=[],tail=[],station=0,startName=''){
   const legs=route?.legs||[],sum=legs.reduce((n,g)=>n+(g.duration||0),0),known=legs.length&&legs.every(g=>g.duration!=null);
   const wait=known&&route.duration!=null?Math.max(0,route.duration-sum):0,train=legs.findIndex(g=>g.mode==='铁路');
   const stay=train>=0?wait+station:wait,at=stay>=60?(train<0?legs.length:train):-1;
@@ -552,7 +560,7 @@ function routeRows(route,endName,lead=[],tail=[],station=0){
   const shown=splitMinutes(items.map(v=>v.sec));
   return items.flatMap((v,j)=>v.wait?(shown[j]?[stepRow(train>=0?'进站候车':'候车',`约 ${duration(shown[j])}`)]:[])
     :v.row?[v.row.render(shown[j])]
-    :known&&!shown[j]&&v.leg.mode!=='铁路'?[]:[legView(v.leg,v.k===legs.length-1?endName:'',known?shown[j]:null)]);
+    :known&&!shown[j]&&v.leg.mode!=='铁路'?[]:[legView(v.leg,v.k===legs.length-1?endName:'',known?shown[j]:null,v.k===0?startName:'')]);
 }
 const ROUGH_TEXT='高德给的路线很慢，可能要绕山路或坐船，时间仅供参考，出发前请自己核实';
 function outboundNode(x,p){
@@ -567,14 +575,14 @@ function outboundNode(x,p){
   const route=t.routes?.[0];if(!route?.legs?.length)return null;
   // A rail route's station time joins AMap's wait ("进站候车"); old sessions without a train keep their allowance row.
   const buffer=t.bufferSeconds??1800,train=hasTrain(route);
-  const rows=routeRows({...route,duration:route.duration??t.seconds-buffer},sp.name,[],!train&&buffer>0?[{sec:buffer,render:v=>stepRow('出发前后预留',duration(v))}]:[],train?buffer:0);
+  const rows=routeRows({...route,duration:route.duration??t.seconds-buffer},sp.name,[],!train&&buffer>0?[{sec:buffer,render:v=>stepRow('出发前后预留',duration(v))}]:[],train?buffer:0,state.session.origin.name);
   return node('div',{class:'journey'},...rows);
 }
 // The full comparison of both ways (fares, tolls) lives here instead of on the card.
 function compareNode(l,p,prefMode){
   const t=l.transit,d=l.drive,trains=trainsOf(t);
   const tLine=!t||t.seconds==null?'公共交通没查到':isSlow(l)?(t.rail?`${TRANSIT_TEXT(t)} 约 ${duration(t.seconds)}${trains?`（${trains.join('、')}）`:''}，比自驾慢很多；高德给的车次未必最快，以 12306 为准`:`高德只查到约 ${duration(t.seconds)} 的公交换乘，直达大巴以客运站为准`)
-    :`${transitName(l,prefMode)} 约 ${duration(t.seconds)}${t.fare!=null?` · 车票约 ${money(t.fare)}${t.via==='station'?'，不含打车':''}`:''}`;
+    :`${transitName(l,prefMode)} 约 ${duration(t.seconds)}${t.fare!=null?` · ${t.via!=='station'&&withTaxi(t)?'含打车':'车票'}约 ${money(t.fare)}${t.via==='station'?'，不含打车':''}`:''}`;
   const dLine=!d||d.seconds==null?'自驾没查到':`自驾 约 ${duration(d.seconds)}${d.tolls?` · 过路费 ${money(d.tolls)}`:''}`;
   return node('div',{class:'how-compare'},node('p',{class:p.mode==='transit'?'chosen':null},icon('train-front'),tLine),node('p',{class:p.mode==='drive'?'chosen':null},icon('route'),dLine));
 }
@@ -610,8 +618,8 @@ async function fillReturn(i,details){
   if(x.back){slot.replaceChildren(returnNode(x.back,x));return;}
   slot.replaceChildren(node('p',{class:'origin-searching'},icon('loader-circle'),'正在查返程…'));
   try{
-    if(!returnJobs.has(x)){const st=x.leg.transit?.station?{...x.leg.transit.station,citycode:x.spot.citycode,adcode:x.spot.adcode}:x.station;
-      returnJobs.set(x,api('/api/leg/return',{input:s.input,spot:x.spot,station:st,strategy:x.leg.transit?.strategy||'8',via:x.leg.transit?.via||'direct'}).finally(()=>returnJobs.delete(x)));}
+    if(!returnJobs.has(x)){const own=x.leg.transit?.station,st=own?{...own,citycode:own.citycode||x.spot.citycode,adcode:own.adcode||x.spot.adcode}:x.station;
+      returnJobs.set(x,api('/api/leg/return',{input:s.input,spot:x.spot,station:st,strategy:x.leg.transit?.strategy||'8',via:x.leg.transit?.via||'direct',driveOnly:pick(s,x).mode==='drive'}).finally(()=>returnJobs.delete(x)));}
     x.back=(await returnJobs.get(x)).back;slot.replaceChildren(returnNode(x.back,x));if(!state.busy)storeSession(s);
   }catch(e){slot.replaceChildren(node('p',{class:'warning'},'返程没查到：'+e.message));}
 }
@@ -626,7 +634,7 @@ function returnNode(b,x){
     const transfer=st?(t.transferSeconds??x.leg.transit.transferSeconds):null,buffer=t.bufferSeconds??0,route=t.routes[0],train=hasTrain(route);
     const lead=st&&transfer!=null?[{sec:transfer,render:v=>stepRow(`从景区打车到${st.name}`,`约 ${duration(Math.max(0,v-600))}，另留 10 分钟换乘`)}]:[];
     const tail=!train&&buffer>0?[{sec:buffer,render:v=>stepRow('出发前后预留',duration(v))}]:[];
-    rows=routeRows({...route,duration:route.duration??t.seconds-buffer-(transfer??0)},s.origin.name,lead,tail,train?buffer:0);
+    rows=routeRows({...route,duration:route.duration??t.seconds-buffer-(transfer??0)},s.origin.name,lead,tail,train?buffer:0,st?st.name:x.spot.name);
   }
   return node('div',{},node('p',{class:'how-title'},'返程'),node('p',{},[tText,dText].join('  |  ')),rows.length?node('div',{class:'journey'},...rows):null);
 }
@@ -720,7 +728,8 @@ function updateDirectHint(){
 function travelDates(days){
   const now=new Date(Date.now()+8*3600000),iso=d=>d.toISOString().slice(0,10),add=(d,n)=>new Date(d.getTime()+n*86400000);
   if(days==='day'){const d=iso(add(now,1));return {departure:d+'T08:00',returnAt:d+'T20:00'};}
-  const dow=now.getUTCDay(),sat=add(now,(6-dow+7)%7||7);return {departure:iso(sat)+'T08:00',returnAt:iso(add(sat,{weekend:1,short:3,long:6}[days]??1))+'T18:00'};
+  // Same rule as the server (lib/ai.mjs travelDates): on a Saturday before 08:00 the trip is today.
+  const dow=now.getUTCDay(),sat=add(now,dow===6&&now.getUTCHours()<8?0:((6-dow+7)%7||7));return {departure:iso(sat)+'T08:00',returnAt:iso(add(sat,{weekend:1,short:3,long:6}[days]??1))+'T18:00'};
 }
 searchBox($('#direct-input'),$('#direct-results'),p=>{
   // Step 1, where the visitor is taken, says the place is kept, so the lookup that starts later is no surprise.
@@ -753,15 +762,26 @@ function renderSaved(list){
       node('div',{class:'saved-actions'},node('button',{type:'button',onclick:()=>openSession(s)},'重新打开'),node('button',{type:'button',class:'saved-delete','aria-label':`删除“${title}”`,onclick:e=>confirmDelete(e.currentTarget,s.id)},'删除')));}));
 }
 // Reopening a saved result also restores its origin and conditions on the form, so a new search never mixes the two.
-function openSession(s){
+// line: the note shown on opening; an example says where its numbers come from instead of "之前查过的".
+function openSession(s,line='之前查过的结果，出发前请再查一次。'){
   if(state.busy){feedback('正在查询，查完再打开查过的结果。',true);return;}
   goExplore();state.session=s;state.origin=s.origin;state.selected=null;
   showPrefs(s.prefs||{});hoursAuto(true);
   $('#ask-input').value=s.prefs?.note||'';const note=$('details.note');if(note)note.open=!!s.prefs?.note;
   // The note goes up first so the map frames the places clear of it (568×320: it covered 出发, Codex acceptance 2026-12-11).
-  feedback('之前查过的结果，出发前请再查一次。');
+  feedback(line);
   updateAskOrigin();prefsChanged();setBusy(false);renderSession(true,{reveal:true});fitMap();
 }
+// A real result recorded on the live site (西安, 2026-12-11), opened without a query: it spends none of the day's AI
+// rounds, so a visitor can see a finished result at once, and still can when the day's rounds are used up (Gemini
+// review 2026-12-11). It is not added to 查过的 until the visitor acts on it.
+async function openExample(){
+  try{
+    const s=await (await fetch('/examples/xian.json?v=0.8.3')).json();
+    openSession(s,'这是 2026-12-11 在高德实测的一次结果：从西安钟楼出发，可以展开“怎么去”看每一段。');
+  }catch{feedback('示例没打开，请刷新页面再试。',true);}
+}
+$('#open-example')?.addEventListener('click',openExample);
 function goExplore(){$('#explore').hidden=false;$('#saved').hidden=true;$('#show-explore').classList.add('active');$('#show-saved').classList.remove('active');requestAnimationFrame(()=>mapView.resize());}
 $('#show-explore').addEventListener('click',goExplore);
 $('#show-saved').addEventListener('click',()=>{$('#explore').hidden=true;$('#saved').hidden=false;$('#show-explore').classList.remove('active');$('#show-saved').classList.add('active');refreshSaved();});

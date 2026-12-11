@@ -11,7 +11,7 @@ const perMinute={lookup:'LOOKUP_RATE',leg:'LEG_RATE',ai:'AI_RATE',finish:'AI_RAT
 const dailyCap={ai:'AI_DAILY_LIMIT'},visitorCap={ai:'AI_VISITOR_DAILY_LIMIT'};
 // The way that still works: the page's "已经想好去哪？" search uses /api/leg, which is not counted (a map click only
 // moves the origin, Codex recheck 2026-12-11).
-const LIMIT_TEXT='想去的地方已经定了的话，可以点“已经想好去哪？”直接查到那里要多久。';
+const LIMIT_TEXT='想去的地方已经定了，可以点“已经想好去哪？”直接查时间；也可以点开头例子旁的“看这次实测”，看一份完整结果。';
 
 // One counter in KV: read, refuse at the cap, write the next value. KV has no atomic increment, so two requests in the
 // same second can both pass; the cap is a budget guard, not an exact count. KV trouble never blocks a visitor.

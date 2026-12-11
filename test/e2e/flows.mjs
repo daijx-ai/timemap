@@ -2,7 +2,7 @@
 // All /api calls are answered from fixtures (harness.mockApi), so a run spends no AMap web-service or DeepSeek quota.
 // The interactive map still loads from AMap as in matrix.mjs; --no-map blocks it (the page then shows its
 // "map failed" notice, which on some layouts sits over buttons, so use it only for quick logic runs).
-//   node test/e2e/flows.mjs [baseUrl] [--size iphone14,mac-1440] [--flow main,limit,reopen,direct,midway,busyclose,rows,slowrail,slowroute,waiting,reframe,empty,finishguard,relaxwait,origin,hours,progress,labels] [--no-map] [--jobs 3]
+//   node test/e2e/flows.mjs [baseUrl] [--size iphone14,mac-1440] [--flow main,limit,reopen,direct,midway,busyclose,rows,slowrail,slowroute,waiting,reframe,example,empty,finishguard,relaxwait,origin,hours,progress,labels] [--no-map] [--jobs 3]
 // Exit code 1 when any check fails; each failure names the size, the flow, the check and what was seen.
 import {SIZES,COMPACT_MQ,launch,mockApi,injectSession,loadScenario} from './harness.mjs';
 import {chromium} from 'playwright';
@@ -442,6 +442,18 @@ const FLOWS={
       check(size,'reframe','无页面报错',!run.errors.length,run.errors.join(' | '));
     }finally{await run.close();}
   },
+  // q: "看这次实测" opens the recorded 西安 result at once and sends no AI request (Gemini review 2026-12-11).
+  async example(size){
+    const run=await open(size,'s6'),{page,calls}=run,c=(n,ok,seen)=>check(size,'example',n,ok,seen);
+    try{
+      await page.locator('#open-example').click();await page.waitForSelector('#results .spot-card',{timeout:8000});await sleep(600);
+      const v=await page.evaluate(()=>({cards:document.querySelectorAll('#results .spot-card').length,title:document.querySelector('#results-title')?.textContent,note:document.querySelector('#feedback')?.textContent}));
+      c('q “看这次实测”直接打开西安的结果',v.cards===6&&/西安钟楼/.test(v.title),JSON.stringify(v));
+      c('q 打开示例不发 AI 请求',calls.plan.length===0&&calls.leg.length===0,`plan=${calls.plan.length} leg=${calls.leg.length}`);
+      c('q 提示说明这是哪天的实测',/2026-12-11/.test(v.note||''),v.note);
+      check(size,'example','无页面报错',!run.errors.length,run.errors.join(' | '));
+    }finally{await run.close();}
+  },
   // p: when no place got a usable time, no summary request is sent and the line says so.
   async empty(size){
     const run=await open(size,'s6',{handlers:{leg:()=>({status:404,json:{error:{code:'NO_ROUTE',message:'高德没有查到可用的路线。'}}})}}),{page,calls}=run,c=(n,ok,seen)=>check(size,'empty',n,ok,seen);
@@ -603,7 +615,7 @@ const FLOWS={
       c('A6 进度写“AI 提了 N 个，高德核对后留下 M 个（另补 K 个），正在算单程…”',head==='AI 提了 8 个，高德核对后留下 5 个（另补 1 个），正在算单程…',head);
       await waitRound(page,1);await sleep(300);
       const log=await page.evaluate(()=>document.querySelector('#results details.check-log > summary')?.textContent||'');
-      c('A8 核对记录标题写“高德核对：筛掉 3 个”',log==='高德核对：筛掉 3 个',log);
+      c('A8 结果页常驻“AI 提了 N 个，高德核对后留下 M 个，另按风格补 K 个，筛掉 J 个”',log==='AI 提了 8 个，高德核对后留下 5 个，另按风格补 1 个，筛掉 3 个',log);
       const n1=await count();
       c('B7 查过一次后顶栏“查过的”显示数字 1',n1.shown&&n1.text==='1',JSON.stringify(n1));
       const mapReady=withMap&&await page.waitForSelector('#map-sdk[data-zoom]',{state:'attached',timeout:20000}).then(()=>true,()=>false);

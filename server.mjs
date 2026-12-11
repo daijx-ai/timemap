@@ -13,8 +13,8 @@ export function readEnvFile(file,fallback=process.env) {
   return {webKey:value('AMAP_WEB_SERVICE_KEY'),jsKey:value('AMAP_JS_KEY'),securityCode:value('AMAP_JS_SECURITY_CODE'),deepseekKey:value('DEEPSEEK_API_KEY'),deepseekModel:value('DEEPSEEK_MODEL')};
 }
 export function createApp({baseDir=root,provider,mcp,llm,env=process.env}={}) {
-  const files={'/':'index.html','/app.js':'app.js','/map.js':'map.js','/format.js':'format.js','/examples.js':'examples.js','/style.css':'style.css','/favicon.svg':'favicon.svg','/icons.svg':'icons.svg','/icons-LICENSE.txt':'icons-LICENSE.txt'};
-  const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.txt':'text/plain'};
+  const files={'/':'index.html','/app.js':'app.js','/map.js':'map.js','/format.js':'format.js','/examples.js':'examples.js','/style.css':'style.css','/favicon.svg':'favicon.svg','/icons.svg':'icons.svg','/icons-LICENSE.txt':'icons-LICENSE.txt','/examples/xian.json':'examples/xian.json'};
+  const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.txt':'text/plain','.json':'application/json'};
   // Like worker.mjs: a fresh handler (and AMap request queue) per request, only cached data is shared, so local
   // timings and AMap call rates match production.
   const shared={cache:new Map(),mcpCache:new Map(),cityStore:{}};

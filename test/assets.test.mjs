@@ -48,3 +48,12 @@ test('every query input the page builds carries the travel preference',()=>{
   assert.ok(built.length>=1,'expected the point-to-point input in app.js');
   for(const b of built)assert.match(b,/prefer:/,'add prefer:<prefs.mode> to: '+b.slice(0,80));
 });
+
+// Cloudflare serves the page and static files without the Worker, so their security headers come from public/_headers
+// (Gemini review 2026-12-11: the live page had none).
+test('public/_headers gives static files the same security headers as the Worker',async()=>{
+  const {securityHeaders}=await import('../lib/app.mjs');
+  const lines=read('_headers').split('\n');
+  assert.equal(lines[0],'/*');
+  for(const [k,v] of Object.entries(securityHeaders))assert.ok(lines.includes(`  ${k}: ${v}`),`public/_headers misses or differs on ${k}; regenerate it from securityHeaders`);
+});
