@@ -9,7 +9,9 @@ const perMinute={lookup:'LOOKUP_RATE',leg:'LEG_RATE',ai:'AI_RATE',finish:'AI_RAT
 // Only AI rounds are counted in KV (two writes per round, the day and the visitor): the free plan allows 1000 writes a
 // day and one write per key per second, so per-place requests rely on LEG_RATE alone. KV trouble never blocks a visitor.
 const dailyCap={ai:'AI_DAILY_LIMIT'},visitorCap={ai:'AI_VISITOR_DAILY_LIMIT'};
-const LIMIT_TEXT='在地图上点任意一个地方，仍然可以查从出发地到那里要多久。';
+// The way that still works: the page's "已经想好去哪？" search uses /api/leg, which is not counted (a map click only
+// moves the origin, Codex recheck 2026-12-11).
+const LIMIT_TEXT='想去的地方已经定了的话，可以点“已经想好去哪？”直接查到那里要多久。';
 
 // One counter in KV: read, refuse at the cap, write the next value. KV has no atomic increment, so two requests in the
 // same second can both pass; the cap is a budget guard, not an exact count. KV trouble never blocks a visitor.

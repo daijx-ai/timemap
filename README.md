@@ -63,7 +63,8 @@ npm test               # 隔离测试，不发真实网络请求
 
 界面检查（需要 Playwright 和 Chromium，接口全部用录制数据，不消耗额度）：先 `npm i --no-save playwright` 并 `npx playwright install chromium`（已有浏览器可改设 `CHROME_PATH`），`npm start` 后运行
 `node test/e2e/matrix.mjs http://127.0.0.1:4317`（28 种屏幕尺寸 × 8 个状态的布局检查）和
-`node test/e2e/flows.mjs http://127.0.0.1:4317`（28 种尺寸上的交互流程）。
+`node test/e2e/flows.mjs http://127.0.0.1:4317`（28 种尺寸上的交互流程）和
+`node test/e2e/labels.mjs http://127.0.0.1:4317`（用一份北京真实结果检查地图标签不出屏、不被侧栏盖住）。
 推荐质量实测会请求真实接口：`PORT=4317 node test/e2e/quality.mjs --live`。
 
 部署到 Cloudflare Workers：`npx wrangler@4 deploy`，并用 `npx wrangler@4 secret put 名称` 写入同名密钥。

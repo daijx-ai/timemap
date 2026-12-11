@@ -204,27 +204,40 @@ export class InteractiveMap {
     // (Codex acceptance 2026-12-11). Each label hangs centred above its point (anchor bottom-center), so its box is known
     // from the projected point and its size without waiting for the SDK to redraw; widen the padding by what spills
     // over the edges or under the zoom buttons and the data-info button, and fit once more.
-    const box=this.container.getBoundingClientRect(),w=this.container.clientWidth,inFrame=new Set(frame),spill={left:0,right:0,top:0};
-    const controls=['.map-toolbar','#about-data'].map(sel=>document.querySelector(sel)?.getBoundingClientRect()).filter(o=>o&&o.width&&o.height)
+    const box=this.container.getBoundingClientRect(),w=this.container.clientWidth,inFrame=new Set(frame);
+    // A side panel counts too: its padding allows half a label, and 清西陵's left end still sat 11px under the results
+    // panel on landscape phones and portrait tablets (Codex recheck 2026-12-11). A bottom sheet never covers a label,
+    // which hangs above a point already kept clear of it.
+    const sides=['#result-section','#planner'].map(sel=>document.querySelector(sel)).filter(el=>['left','right'].includes(occlusion(el,box)?.side));
+    const controls=[...['.map-toolbar','#about-data'].map(sel=>document.querySelector(sel)),...sides].map(el=>el?.getBoundingClientRect()).filter(o=>o&&o.width&&o.height)
       .map(o=>({left:o.left-box.left,right:o.right-box.left,top:o.top-box.top,bottom:o.bottom-box.top}));
-    for(const pin of this.pins){
-      if(!inFrame.has(pin.marker)||!pin.el.offsetWidth)continue;
-      const px=this.map.lngLatToContainer(pin.marker.getPosition()),x=px.getX?px.getX():px.x,y=px.getY?px.getY():px.y;
-      const r={left:x-pin.el.offsetWidth/2,right:x+pin.el.offsetWidth/2,top:y-pin.el.offsetHeight,bottom:y};
-      spill.left=Math.max(spill.left,4-r.left);spill.right=Math.max(spill.right,r.right-(w-4));spill.top=Math.max(spill.top,4-r.top);
-      for(const o of controls){
-        if(r.left>=o.right||r.right<=o.left||r.top>=o.bottom||r.bottom<=o.top)continue;
-        if((o.left+o.right)/2>w/2)spill.right=Math.max(spill.right,r.right-(o.left-4));
-        else spill.left=Math.max(spill.left,o.right+4-r.left);
+    const spillOf=()=>{
+      const spill={left:0,right:0,top:0};
+      for(const pin of this.pins){
+        if(!inFrame.has(pin.marker)||!pin.el.offsetWidth)continue;
+        const px=this.map.lngLatToContainer(pin.marker.getPosition()),x=px.getX?px.getX():px.x,y=px.getY?px.getY():px.y;
+        const r={left:x-pin.el.offsetWidth/2,right:x+pin.el.offsetWidth/2,top:y-pin.el.offsetHeight,bottom:y};
+        spill.left=Math.max(spill.left,4-r.left);spill.right=Math.max(spill.right,r.right-(w-4));spill.top=Math.max(spill.top,4-r.top);
+        for(const o of controls){
+          if(r.left>=o.right||r.right<=o.left||r.top>=o.bottom||r.bottom<=o.top)continue;
+          if((o.left+o.right)/2>w/2)spill.right=Math.max(spill.right,r.right-(o.left-4));
+          else spill.left=Math.max(spill.left,o.right+4-r.left);
+        }
       }
-    }
-    if(spill.left>0||spill.right>0||spill.top>0){
-      const more=[avoid[0]+Math.max(0,spill.top),avoid[1],avoid[2]+Math.max(0,spill.left),avoid[3]+Math.max(0,spill.right)];
-      if(w-more[2]-more[3]>=80&&this.container.clientHeight-more[0]-more[1]>=80){
-        this.map.setFitView(frame,true,more,maxZoom);
-        // Every point in view matters more than a whole label: on 568×320 the wider padding pushed 清西陵 under the panel.
-        if(this.outside(frame,pad))this.map.setFitView(frame,true,avoid,maxZoom);
-      }
+      return spill;
+    };
+    // The SDK leaves some slack between the outermost point and the padding (768×1024: 11px more padding moved the point
+    // 6px), so the remaining spill is added again, up to three times.
+    let more=[...avoid];
+    for(let i=0;i<3;i++){
+      const spill=spillOf();
+      if(spill.left<=0.5&&spill.right<=0.5&&spill.top<=0.5)break;
+      more=[more[0]+Math.max(0,spill.top),more[1],more[2]+Math.max(0,spill.left),more[3]+Math.max(0,spill.right)];
+      // 40px still frames a few places (900×700 leaves 77px between the planner and the results panel).
+      if(w-more[2]-more[3]<40||this.container.clientHeight-more[0]-more[1]<40)break;
+      this.map.setFitView(frame,true,more,maxZoom);
+      // Every point in view matters more than a whole label: on 568×320 the wider padding pushed 清西陵 under the panel.
+      if(this.outside(frame,pad)){this.map.setFitView(frame,true,avoid,maxZoom);break;}
     }
   }
   outside(markers,pad) {

@@ -92,8 +92,11 @@ const returnCheck=(page,key)=>page.evaluate(key=>{const card=[...document.queryS
 // open the map is a strip above or beside the form; there a small floating map button over a label is tolerated (a
 // known limit of the frame margins), a panel or the edge of the map is not.
 const pinsVisible=page=>page.evaluate(q=>{const map=document.querySelector('#map-sdk')?.getBoundingClientRect();if(!map)return {pins:0,bad:[]};
-  const compact=matchMedia(q).matches,pins=[...document.querySelectorAll('#map-sdk .pin')].filter(p=>!p.classList.contains('dim')&&!p.classList.contains('collapsed'));
+  // A label shrunk to a dot is a place on the map too: since 0.8.1 the dot sits on the place itself (it used to sit up to
+  // 60px off), so it counts, checked for position only (a dot lies under the labels by design).
+  const compact=matchMedia(q).matches,pins=[...document.querySelectorAll('#map-sdk .pin')].filter(p=>!p.classList.contains('dim'));
   const bad=pins.filter(p=>{const r=p.getBoundingClientRect(),x=(r.left+r.right)/2,y=(r.top+r.bottom)/2;if(x<map.left||x>map.right||y<map.top||y>map.bottom||x<0||y<0||x>innerWidth||y>innerHeight)return true;
+    if(p.classList.contains('collapsed'))return false;
     const h=document.elementFromPoint(x,y);if(h&&(h===p||p.contains(h)))return false;return !(compact&&h?.closest('.map-toolbar,#open-results,.map-legend,#about-data'));}).map(p=>p.innerText.replace(/\s+/g,' '));
   return {pins:pins.length,bad};},COMPACT_MQ);
 const isCompactPage=page=>page.evaluate(q=>matchMedia(q).matches,COMPACT_MQ);

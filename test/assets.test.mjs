@@ -40,3 +40,11 @@ test('the line key names the three line styles as a visitor knows them',()=>{
   const key=read('index.html').match(/<span class="line-key">([\s\S]*?)<\/span><\/div>/)?.[1]||'';
   assert.deepEqual([...key.matchAll(/<i class="lk (\w+)"><\/i>([^<]+)/g)].map(m=>`${m[1]}:${m[2]}`),['solid:公共交通','dash:高铁火车','dot:自驾']);
 });
+
+// The page builds its own query input for "已经想好去哪" (point to point); without prefer the server cannot keep a
+// train for "优先高铁" there (Codex recheck 2026-12-11: the card read "公共交通（没查到高铁）").
+test('every query input the page builds carries the travel preference',()=>{
+  const built=[...read('app.js').matchAll(/input:\{mode:'discover'[^}]*/g)].map(m=>m[0]);
+  assert.ok(built.length>=1,'expected the point-to-point input in app.js');
+  for(const b of built)assert.match(b,/prefer:/,'add prefer:<prefs.mode> to: '+b.slice(0,80));
+});

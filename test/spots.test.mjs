@@ -424,3 +424,14 @@ test('place searches are kept in the long-lived store, so a fresh Worker does no
   await broken.placeText({keywords:'景点',region:'无锡'});assert.equal(calls,2,'a store failure falls back to AMap');
   await new Amap({getKey:()=>'fake',interval:0,fetcher,store}).search('无锡站');assert.equal(calls,3,'typed searches are not stored');
 });
+
+test('with 优先高铁, a train within the limit also wins through the planner station and on the way back',async()=>{
+  const viaStation=()=>fake({routes:(o,d)=>d.name===station.name?[rail(3600)]:[bus(6000)],drive:()=>({duration:600})});
+  const out=await evaluateSpot(viaStation(),{...input,prefer:'rail'},spot,{station});
+  assert.equal(out.transit.rail,true);assert.equal(out.transit.via,'station');
+  assert.equal((await evaluateSpot(viaStation(),input,spot,{station})).transit.rail,false,'without the preference the faster coach stays');
+  const back=fake({routes:()=>[bus(1000),rail(2000)]});
+  assert.equal((await returnLeg(back,{...input,prefer:'rail'},spot)).transit.rail,true);
+  assert.equal((await returnLeg(fake({routes:()=>[bus(1000),rail(2000)]}),input,spot)).transit.rail,false);
+  assert.equal((await returnLeg(fake({routes:()=>[bus(1000),rail(9000)]}),{...input,prefer:'rail'},spot)).transit.rail,false,'a train over the limit does not replace the coach');
+});

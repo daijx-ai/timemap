@@ -163,6 +163,8 @@ test('style hard checks cover museum exceptions, temple exclusion, food towns an
  assert.equal(STYLES.temple.accept(row('某地'),'temple'),false,'the AI label alone does not pass the temple check');assert.equal(STYLES.temple.accept(row('普通山')),false);
  assert.equal(STYLES.food.accept(row('南浔古镇'),'food',['food']),false);assert.equal(STYLES.food.accept(row('南浔古镇'),'food',['food','town']),true);
  assert.equal(STYLES.food.accept(row('东关街')),true);
+ assert.equal(STYLES.food.accept(row('八达岭长城',{typecode:'110202',level:'5A'}),'food',['food']),false,'a plain sight is not a food street, whatever the AI labels it');
+ assert.equal(STYLES.food.accept(row('某步行街',{typecode:'061000'}),'',['food']),true);
 });
 test('provider timeout overrides are per request and leave defaults unchanged',async()=>{
  let expired=false;
@@ -338,4 +340,9 @@ test('the place itself is matched before one of its parts',async()=>{
   const poi=(id,name,level)=>({id,name,location:'119.75,40.01',cityname:'秦皇岛市',citycode:'0335',adcode:'130303',type:'风景名胜',typecode:'110202',rating:4.7,level,tags:[],photos:[],opentime:''});
   const amap={async placeText(){return {pois:[poi('a','山海关景区·老龙头','5A'),poi('b','山海关景区','5A')]};}};
   assert.equal((await verifySpot(amap,{name:'山海关',city:'秦皇岛'})).name,'山海关景区');
+});
+
+test('null preferences and round read as defaults instead of failing after the round was counted',()=>{
+ assert.deepEqual(cleanPrefs(null).styles,['classic']);assert.equal(cleanPrefs('x').hours,3);
+ assert.deepEqual(cleanRound(null).liked,[]);assert.equal(cleanRound(7).number,1);
 });
