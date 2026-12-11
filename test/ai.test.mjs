@@ -61,7 +61,7 @@ test('Worker enforces origin, per-visitor and daily AI limits before calling pro
   kv.clear();env.AI_DAILY_LIMIT='5';env.AI_VISITOR_DAILY_LIMIT='1';
   const from=ip=>new Request('https://timemap.daijx.com/api/ask/plan',{method:'POST',headers:{'content-type':'application/json','cf-connecting-ip':ip},body:JSON.stringify({origin:shanghai})});
   await (await worker.fetch(from('1.1.1.1'),env)).text();
-  const again=await worker.fetch(from('1.1.1.1'),env);assert.equal(again.status,429);assert.match(JSON.parse(await again.text()).error.message,/你今天的 1 次/);
+  const again=await worker.fetch(from('1.1.1.1'),env);assert.equal(again.status,429);assert.match(JSON.parse(await again.text()).error.message,/这个网络今天的 1 次/);
   assert.notEqual((await worker.fetch(from('2.2.2.2'),env)).status,429,'another visitor still has a round');
   kv.clear();env.AI_VISITOR_DAILY_LIMIT='';
   const noOrigin=new Request('https://timemap.daijx.com/api/ask/plan',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({})});
@@ -92,7 +92,7 @@ test('Worker lets the round through when the KV counter fails (same key twice in
   const r=await worker.fetch(workerPost('/api/ask/plan',{origin:shanghai}),env);
   assert.notEqual(r.status,500);assert.notEqual((await r.json()).error?.code,'DAILY_LIMIT');
   assert.equal(net.filter(u=>u.startsWith('https://api.deepseek.com/')).length,3,'each round went on to the AI step');
-  assert.equal(warn.mock.calls.filter(c=>/^usage (get|put) failed/.test(c.arguments[0])).length,8,'each KV failure is logged (two counters: the day and the visitor)');
+  assert.equal(warn.mock.calls.filter(c=>/^usage (get|put) failed/.test(c.arguments[0])).length,12,'each KV failure is logged (three counters: the visitor, the day, the month)');
 });
 
 test('Worker hands the KV count to ctx.waitUntil so the visitor does not wait for the write',async t=>{
@@ -100,7 +100,7 @@ test('Worker hands the KV count to ctx.waitUntil so the visitor does not wait fo
   const kv=new Map(),pending=[],env={...wranglerVars(),DEEPSEEK_API_KEY:'sk-test',AI_RATE:allow,USAGE:{get:async k=>kv.get(k)??null,put:async(k,v)=>{kv.set(k,v);}}};
   await (await worker.fetch(workerPost('/api/ask/plan',{origin:shanghai}),env,{waitUntil:p=>pending.push(p)})).text();
   assert.equal(pending.length,1);await pending[0];
-  assert.deepEqual([...kv.values()],['1','1'],'the visitor and the day are both counted');
+  assert.deepEqual([...kv.values()],['1','1','1'],'the visitor, the day and the month are all counted');
 });
 
 test('Worker never reads or writes the KV counter for place routes; LEG_RATE alone limits them',async t=>{
@@ -137,4 +137,17 @@ test('Local server builds a handler per request like the Worker: lookups run sid
   assert.equal(most,2,'two visitors\' lookups must not wait in one shared AMap queue');
   assert.equal((await get(s,'/api/places?q='+encodeURIComponent('无锡站'))).status,200);
   assert.equal(keywords.length,2,'the cache is shared across requests');
+});
+
+// The month guards AMap's monthly keyword-search quota; the day and each network are wide for reviewers (user 2026-12-11).
+test('the monthly cap refuses a round once reached, and a refused round is not counted',async t=>{
+  noNetwork(t);
+  const kv=new Map(),env={...wranglerVars(),DEEPSEEK_API_KEY:'sk-test',AMAP_WEB_SERVICE_KEY:'',AI_RATE:allow,AI_MONTHLY_LIMIT:'2',USAGE:{get:async k=>kv.get(k)??null,put:async(k,v)=>{kv.set(k,v);}}};
+  for(let i=0;i<2;i++)assert.notEqual((await worker.fetch(workerPost('/api/ask/plan',{origin:shanghai}),env)).status,429);
+  const r=await worker.fetch(workerPost('/api/ask/plan',{origin:shanghai}),env);
+  assert.equal(r.status,429);assert.match((await r.json()).error.message,/这个月的 AI 推荐次数已经用完.*看这次实测/);
+  const month=[...kv.keys()].find(k=>/^ai:\d{4}-\d{2}$/.test(k));assert.equal(kv.get(month),'2');
+  const {AI_MONTHLY_LIMIT,AI_DAILY_LIMIT,AI_VISITOR_DAILY_LIMIT}=wranglerVars();
+  assert.ok(+AI_VISITOR_DAILY_LIMIT>=30&&+AI_DAILY_LIMIT>=60,'reviewers on one office network share an IP');
+  assert.ok(+AI_MONTHLY_LIMIT*15<=4000,'about 15 keyword searches a round must stay under the 5000 a month, with room for typing');
 });

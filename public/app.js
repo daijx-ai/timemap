@@ -1,6 +1,6 @@
-import {InteractiveMap} from './map.js?v=0.8.3';
-import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.8.3';
-import {examplesFor} from './examples.js?v=0.8.3';
+import {InteractiveMap} from './map.js?v=0.8.4';
+import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.8.4';
+import {examplesFor} from './examples.js?v=0.8.4';
 const $=s=>document.querySelector(s);
 // Compact layout, shared with style.css (contract C1): phones, portrait tablets up to 899px and short landscape screens.
 const COMPACT_MQ='(max-width:899px), (orientation:landscape) and (max-height:500px)';const isCompact=()=>matchMedia(COMPACT_MQ).matches;
@@ -319,6 +319,8 @@ async function runRound({direction='',label=''}){
     if(round&&!round.spots.some(x=>x.leg))s.rounds.pop();
     else if(round){for(const x of round.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error='这次没查完，可以点“重新查”';}if(round.summary===null)round.summary='';storeSession(s);}
     endProgress(e.message,'error');feedback(e.message,true);if(s.rounds.length)renderSession();else hideResults();
+    // Out of rounds: the recorded result is one click away from the note itself (user 2026-12-11, reviewers).
+    if(e.code==='DAILY_LIMIT')$('#feedback').append(' ',node('button',{type:'button',class:'example-open',onclick:openExample},'看这次实测'));
   }
   finally{clearInterval(progress.timer);setBusy(false);updateAskOrigin();}
 }
@@ -777,7 +779,7 @@ function openSession(s,line='之前查过的结果，出发前请再查一次。
 // review 2026-12-11). It is not added to 查过的 until the visitor acts on it.
 async function openExample(){
   try{
-    const s=await (await fetch('/examples/xian.json?v=0.8.3')).json();
+    const s=await (await fetch('/examples/xian.json?v=0.8.4')).json();
     openSession(s,'这是 2026-12-11 在高德实测的一次结果：从西安钟楼出发，可以展开“怎么去”看每一段。');
   }catch{feedback('示例没打开，请刷新页面再试。',true);}
 }

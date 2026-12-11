@@ -6,12 +6,12 @@
   "vars": {
     "ALLOWED_ORIGINS": "https://timemap.daijx.com",
     "DEEPSEEK_MODEL": "deepseek-chat",
-    // AI rounds per day, kept under the AMap monthly keyword-search quota (console 2026-12-10: personal developer,
-    // 5000 a month, 835 used). About 4000 left × 0.8 ÷ ~8 searches per round ÷ 21 days to month end ≈ 20.
-    "AI_DAILY_LIMIT": "20",
-    // Each visitor's (each IP's) share of those rounds, so one person cannot use up the day. People behind one office
-    // network share an IP: 5 stopped the second tester at once (Codex recheck 2026-12-11), so half the day's rounds.
-    "AI_VISITOR_DAILY_LIMIT": "10"
+    // AI rounds. The month protects AMap's 5000 keyword searches a month (about 15 a round, the rest kept for typing
+    // and station lookups; past 5000 AMap stops the account until the month ends). The day and each network's share
+    // are wide so reviewers on one office network are not turned away (user 2026-12-11).
+    "AI_MONTHLY_LIMIT": "200",
+    "AI_DAILY_LIMIT": "60",
+    "AI_VISITOR_DAILY_LIMIT": "30"
   },
   "ratelimits": [
     { "name": "LOOKUP_RATE", "namespace_id": "4317", "simple": { "limit": 60, "period": 60 } },
