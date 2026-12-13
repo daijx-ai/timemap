@@ -421,7 +421,7 @@ details.direct[open] #direct-results{min-height:min(60dvh,360px)}
 .example-open:hover{background:none;color:var(--blue-hover)}
 
 .example-source{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 6px;color:var(--muted);font-size:12px}
-.example-source a{min-height:30px}
+.saved-round{display:block;width:100%;text-align:left;line-height:1.6;color:var(--blue);background:var(--soft-blue);padding:8px 10px;margin-top:6px;overflow-wrap:anywhere}
 #map-empty.map-prompt #empty-start,.exploration:has(.map-prompt) :is(.map-toolbar,.map-legend){display:none}
 #map-empty.map-prompt #retry-map{display:inline-flex;margin:8px 0 0;min-height:36px;font-size:13px}
 @media (min-width:900px) and (min-height:501px){

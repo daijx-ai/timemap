@@ -34,7 +34,8 @@ export function pickMode(leg,prefMode='any',hours=3){
   if(!leg)return out;
   out.rough=leg.suspect==='slow-route'||leg.suspect==='ferry';
   const t=leg.transit?.seconds!=null?leg.transit:null,d=leg.drive?.seconds!=null?leg.drive:null,slow=!!t&&isSlow(leg);
-  const fit=p=>!!p&&fitsWithin(p.seconds,hours),usableT=t&&!slow?t:null;
+  const uncertain=t?.routes?.[0]?.timing?.kind==='estimate';
+  const fit=p=>!!p&&fitsWithin(p.seconds,hours),usableT=t&&!slow&&!uncertain?t:null;
   const fastest=()=>{const c=[d&&['drive',d],usableT&&['transit',usableT]].filter(Boolean).sort((a,b)=>a[1].seconds-b[1].seconds)[0];return c?c[0]:t?'transit':null;};
   let mode,prefUsable=false;
   if(prefMode==='rail'){prefUsable=!!(usableT&&usableT.rail);mode=prefUsable&&(fit(usableT)||!fit(d))?'transit':fastest();}
@@ -42,5 +43,6 @@ export function pickMode(leg,prefMode='any',hours=3){
   else mode=fastest();
   if(!mode)return out;
   const part=mode==='drive'?d:t,seconds=part.seconds;
-  return {...out,mode,seconds,fits:fitsWithin(seconds,hours),prefOver:!!pref&&prefUsable&&mode!==pref,slow:mode==='transit'&&slow};
+  const estimate=mode==='transit'&&uncertain;
+  return {...out,mode,seconds,estimate,fits:!estimate&&fitsWithin(seconds,hours),prefOver:!!pref&&prefUsable&&mode!==pref,slow:mode==='transit'&&slow};
 }

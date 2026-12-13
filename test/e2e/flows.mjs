@@ -354,8 +354,8 @@ const FLOWS={
         const rk=ret.rows.findIndex(r=>/进站候车/.test(r)),rt=ret.rows.findIndex(r=>/G1157|G154|G2602/.test(r));
         c(`A3 ${key} 返程也只有一行“进站候车”，紧挨在车次前`,one(ret.rows)&&rk>=0&&rt===rk+1,ret.rows.join(' / '));
         // A4: a card that goes by rail keeps the 12306 link and the station note.
-        const foot=await page.evaluate(k=>{const card=[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key===k);return {links:[...card.querySelectorAll('.how-body .route-actions a')].map(a=>a.textContent.trim()),fine:card.querySelector('.how-body .fineprint')?.textContent||''};},key);
-        c(`A4 ${key} 坐火车的卡有 12306 链接和进站说明`,foot.links.includes('12306 查车次')&&/坐(高铁|火车|高铁\/火车)的路线已留足 30 分钟进站时间 · 车次以 12306 为准/.test(foot.fine),JSON.stringify(foot));
+        const foot=await page.evaluate(k=>{const card=[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key===k);return {links:[...card.querySelectorAll('.how-body .route-actions a')].map(a=>a.textContent.trim()),fine:card.querySelector('.how-body > .fineprint')?.textContent||''};},key);
+        c(`A4 ${key} 坐火车的卡有 12306 链接和进站说明`,foot.links.includes('12306 查车次')&&/至少 30 分钟进站估算，车次、票价和余票以 12306 为准/.test(foot.fine),JSON.stringify(foot));
       }
       const st=await outboundCheck(page,'清西陵');
       // AMap's wait is 2002 s, already over 30 minutes, so nothing is added; rows round together, so it reads 33 or 34
@@ -369,7 +369,7 @@ const FLOWS={
       await openHow(page,'正定古城');
       const d=await returnCheck(page,'正定古城');
       c('i 自驾卡的返程只写自驾，不列火车',/自驾 约/.test(d.text)&&!/G9999|高铁|火车/.test(d.text)&&!d.rows.length,d.text);
-      const df=await page.evaluate(()=>{const card=[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key==='正定古城');return {links:[...card.querySelectorAll('.how-body .route-actions a')].map(a=>a.textContent.trim()),fine:card.querySelector('.how-body .fineprint')?.textContent||''};});
+      const df=await page.evaluate(()=>{const card=[...document.querySelectorAll('#results .spot-card')].find(c=>c.dataset.key==='正定古城');return {links:[...card.querySelectorAll('.how-body .route-actions a')].map(a=>a.textContent.trim()),fine:card.querySelector('.how-body > .fineprint')?.textContent||''};});
       c('A4 自驾卡底部没有 12306 和任何铁路字样，写“自驾不含油费”',!/12306|高铁|火车|车次|进站/.test(df.links.join(' ')+df.fine)&&df.fine.includes('自驾不含油费'),JSON.stringify(df));
       check(size,'rows','无页面报错',!run.errors.length,run.errors.join(' | '));
     }finally{await run.close();}
@@ -453,11 +453,12 @@ const FLOWS={
       await page.locator('#open-example').click();await page.waitForSelector('#results .spot-card',{timeout:8000});await sleep(600);
       const v=await page.evaluate(()=>({cards:document.querySelectorAll('#results .spot-card').length,title:document.querySelector('#results-title')?.textContent,note:document.querySelector('.example-source')?.innerText}));
       c('q “看这次实测”直接打开西安的结果',v.cards===6&&/西安钟楼/.test(v.title),JSON.stringify(v));
-      const link=page.locator('.example-source a');
-      c('q 实测结果可打开项目源码',await link.isVisible()&&await link.getAttribute('href')==='https://github.com/daijx-ai/timemap','');
-      await page.locator('.over-group > summary').click();
+      const link=page.locator('#data-info a');
+      c('q 源码只放在数据说明里',await page.locator('#results a[href*=github]').count()===0&&await link.getAttribute('href')==='https://github.com/daijx-ai/timemap','');
+      const longmen=page.locator('.over-group [data-key="龙门石窟"]');
+      c('q 08:00 出发的龙门石窟超过 4 小时',await longmen.isVisible()&&(await longmen.innerText()).includes('4小时3分'),'');
       await page.locator('[data-key="武当山"] .how > summary').click();
-      await page.locator('[data-key="武当山"] .return-slot').getByText('这次实测未记录返程。').waitFor();
+      await page.locator('[data-key="武当山"] .return-slot').getByText('这次查询未记录返程。').waitFor();
       const queries=['plan','leg','finish','ret','location','places'].filter(k=>calls[k].length);
       c('q 打开实测和超时景点的路线不发查询',!queries.length,queries.join(', '));
       c('q 提示说明这是哪天的实测',/2026-12-11/.test(v.note||''),v.note);

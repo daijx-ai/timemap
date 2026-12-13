@@ -11,7 +11,7 @@ function page({hash='#xian',response,wait}={}){
   const $=s=>{if(!elements.has(s))elements.set(s,{textContent:'',classList:{add(){}},addEventListener(){}});return elements.get(s);};
   const ctx=vm.createContext({location,$,Array,Error,Promise,
     window:{addEventListener:(n,f)=>{events[n]=f;}},history:{replaceState:()=>{location.hash='';}},
-    fetch:async p=>{calls.push(p);assert.equal(p,'/examples/xian.json?v=0.8.5');if(wait)await wait;return response||{ok:true,json:async()=>structuredClone(example)};},
+    fetch:async p=>{calls.push(p);assert.equal(p,'/examples/xian.json?v=0.8.6');if(wait)await wait;return response||{ok:true,json:async()=>structuredClone(example)};},
     normalizeSession:s=>s,openSession:s=>{opened=s;},feedback:m=>{note=m;},hasResults:()=>!!opened,hideResults:()=>{hidden++;},
     connectionStatus(){},refreshSaved(){},updateAskOrigin(){},prefsChanged(){},
     startMap:()=>calls.push('map'),api:p=>{calls.push(p);return Promise.resolve();},
@@ -23,7 +23,7 @@ function page({hash='#xian',response,wait}={}){
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 test('shared entry only loads the recording; normal home keeps its map and service status',async()=>{
-  const p=page();p.boot();await settle();assert.deepEqual(p.calls,['/examples/xian.json?v=0.8.5']);
+  const p=page();p.boot();await settle();assert.deepEqual(p.calls,['/examples/xian.json?v=0.8.6']);
   assert.equal(p.opened.origin.name,'西安钟楼');assert.equal(p.$('#retry-map').textContent,'加载地图');
   const home=page({hash:''});home.boot();await settle();assert.deepEqual(home.calls,['map','/api/status']);assert.equal(home.opened,null);
 });
@@ -34,31 +34,18 @@ test('reload and unknown hashes do not silently restore an old saved trip',async
 test('HTTP errors and malformed recordings leave a usable home and a retry message',async()=>{
   for(const response of [{ok:false,json:async()=>example},{ok:true,json:async()=>({error:'unavailable'})},{ok:true,json:async()=>({...example,rounds:[{spots:[]}]})}]){
     const p=page({response});p.boot();await settle();assert.equal(p.opened,null);assert.equal(p.location.hash,'');assert.equal(p.hidden,1);assert.match(p.note,/再点“看这次实测”重试/);
-    assert.deepEqual(p.calls,['/examples/xian.json?v=0.8.5']);
+    assert.deepEqual(p.calls,['/examples/xian.json?v=0.8.6']);
   }
 });
 test('back before recording finishes cannot open a stale result or load the map',async()=>{
   let release;const p=page({wait:new Promise(r=>{release=r;})});p.boot();p.location.hash='';await p.events.hashchange();release();await settle();
-  assert.equal(p.opened,null);assert.equal(p.location.hash,'');assert.equal(p.hidden,1);assert.deepEqual(p.calls,['/examples/xian.json?v=0.8.5']);
+  assert.equal(p.opened,null);assert.equal(p.location.hash,'');assert.equal(p.hidden,1);assert.deepEqual(p.calls,['/examples/xian.json?v=0.8.6']);
 });
 
-test('the rendered result exposes a real GitHub source link for direct shares and ordinary examples',()=>{
-  for(const deferred of [true,false]){
-    const roots=new Map(),el=()=>({hidden:false,children:[],classList:{add(){},remove(){}},replaceChildren(...v){this.children=v;}});
-    const $=s=>{if(!roots.has(s))roots.set(s,el());return roots.get(s);};
-    const s=structuredClone(example),ctx=vm.createContext({state:{session:s,mapDeferred:deferred,selected:null},$,
-      document:{querySelectorAll:()=>[]},lastRound:s=>s.rounds.at(-1),resultsShown:()=>true,isCompact:()=>false,
-      node:(tag,attrs,...children)=>({tag,attrs,children}),icon:()=>null,metaText:()=>'',
-      pick:()=>({seconds:1}),unsettled:()=>false,noFitActions:()=>null,groupedCards:()=>[],
-      renderNextRound(){},liveMap(){},fitMap(){},
-    });
-    vm.runInContext(recordingCheck+slice('function renderSession(', '// When nothing fits'),ctx);ctx.renderSession();
-    const links=[];const visit=n=>{if(n?.tag==='a')links.push(n);for(const c of n?.children||[])visit(c);};
-    for(const root of $('#results').children)visit(root);
-    assert.equal(links.length,1);assert.equal(links[0].attrs.href,'https://github.com/daijx-ai/timemap');
-    assert.equal(links[0].children[0],'查看 GitHub 源码');assert.equal(links[0].attrs.target,'_blank');
-    assert.match(links[0].attrs.rel,/noopener/);
-  }
+test('GitHub source is available in data notes, outside recommendations',()=>{
+  const html=fs.readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
+  assert.match(html,/<dialog id="data-info">.*href="https:\/\/github.com\/daijx-ai\/timemap" target="_blank" rel="noopener noreferrer">查看 GitHub 源码<\/a>/);
+  assert.doesNotMatch(source,/github.com\/daijx-ai\/timemap/);
 });
 
 test('all six recorded details work without a return lookup, including the over-limit cards',async()=>{
@@ -89,5 +76,5 @@ test('opening the example cancels pending origin and destination searches',async
   await p.events.hashchange();
   for(const run of timers)await run();
   assert.equal(timers.length,2);
-  assert.deepEqual(p.calls,['/examples/xian.json?v=0.8.5']);
+  assert.deepEqual(p.calls,['/examples/xian.json?v=0.8.6']);
 });
