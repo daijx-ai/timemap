@@ -11,6 +11,7 @@ const spot=toSpot(poi()),station={...cityPoint,name:'无锡站',location:'120.3,
 const input={origin,departure:'2099-09-26T14:00',returnAt:'2099-09-27T18:00',maxHours:2,bufferMinutes:30};
 const styles={test:{keywords:'测试关键字',types:'测试类型'}};
 const rail=(duration,extra={})=>({...normalizeTransit({cost:{duration,transit_fee:60},segments:[{railway:{trip:'G1',time:duration}}]},0),...extra});
+const scheduled=(duration,departureTime,arrivalTime)=>rail(duration,{legs:[{mode:'铁路',name:'G1',duration,departureTime,arrivalTime}]});
 const bus=(duration,extra={})=>({...normalizeTransit({cost:{duration,transit_fee:10},segments:[{bus:{buslines:[{name:'公交'}]}}]},0),...extra});
 function fake({routes=()=>[],drive=()=>null}={}) {
   return {calls:[],active:0,async routes(from,to,time,{strategy}={}){
@@ -136,9 +137,9 @@ for(const code of ['NOT_CONFIGURED','PROVIDER_AUTH','PROVIDER_LIMIT'])test('spot
 });
 
 test('evaluateSpot uses direct high-speed rail, the winning fare and one detail route',async()=>{
-  const a=fake({routes:()=>[rail(1200),bus(5000),bus(6000),bus(7000)],drive:()=>({duration:8000,tolls:30,distance:40000})});
+  const a=fake({routes:()=>[scheduled(1200,'1430','1450'),bus(5000),bus(6000),bus(7000)],drive:()=>({duration:8000,tolls:30,distance:40000})});
   const r=await evaluateSpot(a,input,spot);assert.equal(r.fastest,'transit');assert.equal(r.fastSeconds,3000);assert.equal(r.fits,true);assert.equal(r.spot,spot);assert.equal(r.straightKm,Math.round(distance(origin.location,spot.location)));
-  assert.deepEqual({...r.transit,routes:[]},{seconds:3000,bufferSeconds:1800,via:'direct',reference:true,rail:true,strategy:'8',station:null,railSeconds:null,railLeg:null,accessSeconds:null,toStationLegs:[],transferSeconds:null,transferPath:[],directSeconds:null,slow:false,trains:['G1'],fare:60,routes:[]});assert.equal(r.transit.routes.length,1);
+  assert.deepEqual({...r.transit,routes:[]},{seconds:3000,bufferSeconds:0,via:'direct',reference:true,rail:true,strategy:'8',station:null,railSeconds:null,railLeg:null,accessSeconds:null,toStationLegs:[],transferSeconds:null,transferPath:[],directSeconds:null,slow:false,trains:['G1'],fare:60,routes:[]});assert.equal(r.transit.routes.length,1);
   assert.deepEqual(r.drive,{seconds:8000,bufferSeconds:0,rawSeconds:8000,tolls:30,km:40,path:[]});
 });
 
@@ -232,7 +233,7 @@ test('V5 POIs flow through city fallback, outbound and rail return using only an
   }});
   const verified=await verifySpot(a,{name:'灵山大佛',city:'无锡'});assert.equal(verified.city,'无锡市');assert.equal(verified.citycode,'0510');assert.equal(verified.adcode,'320200');
   const out=await evaluateSpot(a,input,verified),back=await returnLeg(a,input,verified,{strategy:out.transit.strategy});
-  assert.equal(out.fastSeconds,3000);assert.equal(out.fits,true);assert.equal(back.transit.seconds,3000);assert.equal(back.drive.seconds,6000);
+  assert.equal(out.transit.seconds,3000);assert.equal(out.transit.routes[0].timing.kind,'estimate');assert.equal(out.fastest,'drive');assert.equal(out.fastSeconds,6000);assert.equal(out.fits,true);assert.equal(back.transit.seconds,3000);assert.equal(back.drive.seconds,6000);
   const transits=requests.filter(u=>u.pathname.includes('/transit/'));assert.equal(transits.length,2);assert.equal(transits[0].searchParams.get('city2'),'0510');assert.equal(transits[1].searchParams.get('city1'),'0510');
   assert.equal(transits[1].searchParams.get('time'),'18-00');assert.equal(transits[1].searchParams.get('date'),'2099-09-27');
 });
@@ -408,7 +409,7 @@ test('findSpots skips places within 2 km of picked ones and of each other, and f
 });
 
 test('with 优先高铁, a train within the limit is kept over a faster coach; otherwise the fastest route stays',async()=>{
-  const routes=()=>[rail(3000),bus(1000)];
+  const routes=()=>[scheduled(3000,'1430','1520'),bus(1000)];
   assert.equal((await evaluateSpot(fake({routes}),{...input,prefer:'rail'},spot)).transit.rail,true);
   assert.equal((await evaluateSpot(fake({routes}),input,spot)).transit.rail,false);
   assert.equal((await evaluateSpot(fake({routes:()=>[rail(9000),bus(1000)]}),{...input,prefer:'rail'},spot)).transit.rail,false,'a train over the limit does not replace the coach');
@@ -428,21 +429,21 @@ test('place searches are kept in the long-lived store, so a fresh Worker does no
 });
 
 test('with 优先高铁, a train within the limit also wins through the planner station and on the way back',async()=>{
-  const viaStation=()=>fake({routes:(o,d)=>d.name===station.name?[rail(3600)]:[bus(6000)],drive:()=>({duration:600})});
+  const viaStation=()=>fake({routes:(o,d)=>d.name===station.name?[scheduled(3600,'1430','1530')]:[bus(6000)],drive:()=>({duration:600})});
   const out=await evaluateSpot(viaStation(),{...input,prefer:'rail'},spot,{station});
   assert.equal(out.transit.rail,true);assert.equal(out.transit.via,'station');
   assert.equal((await evaluateSpot(viaStation(),input,spot,{station})).transit.rail,false,'without the preference the faster coach stays');
-  const back=fake({routes:()=>[bus(1000),rail(2000)]});
+  const back=fake({routes:()=>[bus(1000),scheduled(1980,'1830','1903')]});
   assert.equal((await returnLeg(back,{...input,prefer:'rail'},spot)).transit.rail,true);
-  assert.equal((await returnLeg(fake({routes:()=>[bus(1000),rail(2000)]}),input,spot)).transit.rail,false);
+  assert.equal((await returnLeg(fake({routes:()=>[bus(1000),scheduled(1980,'1830','1903')]}),input,spot)).transit.rail,false);
   assert.equal((await returnLeg(fake({routes:()=>[bus(1000),rail(9000)]}),{...input,prefer:'rail'},spot)).transit.rail,false,'a train over the limit does not replace the coach');
 });
 
 test('on the way back from a station, the taxi to it counts when judging whether the train fits the limit',async()=>{
   // Limit 2 h: train 5400 + 1800 station time + taxi (1200+600) = 9000 > 7200, so the 4000 coach stays.
-  const a=fake({routes:()=>[bus(4000),rail(5400)],drive:(f,t)=>t===station?{duration:1200}:{duration:3000}});
+  const a=fake({routes:()=>[bus(4000),scheduled(5400,'1900','2030')],drive:(f,t)=>t===station?{duration:1200}:{duration:3000}});
   assert.equal((await returnLeg(a,{...input,prefer:'rail'},spot,{via:'station',station})).transit.rail,false);
-  const b=fake({routes:()=>[bus(4000),rail(3000)],drive:(f,t)=>t===station?{duration:600}:{duration:3000}});
+  const b=fake({routes:()=>[bus(4000),scheduled(3000,'1850','1940')],drive:(f,t)=>t===station?{duration:600}:{duration:3000}});
   assert.equal((await returnLeg(b,{...input,prefer:'rail'},spot,{via:'station',station})).transit.rail,true,'3000+1800+1200 fits');
 });
 

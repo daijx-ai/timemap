@@ -15,7 +15,11 @@ function fakeAmap(){return {
   async cityByName(){return {name:'无锡市',location:'120.31,31.49',citycode:'0510',adcode:'320200'};},
   async search(q){return {points:[{name:q,location:'120.30,31.59',citycode:'',adcode:'',address:'火车站'}]};},
   async placeText(){return {pois:[poi]};},
-  async routes(o,d,t,{strategy='8'}={}){return {strategy,routes:[{...normalizeTransit({cost:{duration:'5400',transit_fee:'60'},segments:[{railway:{trip:'G1',time:'3600'}}]},0),strategy}]};},
+  async routes(o,d,t,{strategy='8'}={}){
+    const hour=Number(t.slice(11,13));
+    const railway={trip:'G1',time:'3600',departure_stop:{time:hour+'45'},arrival_stop:{time:(hour+1)+'45'}};
+    return {strategy,routes:[{...normalizeTransit({cost:{duration:'5400',transit_fee:'60'},segments:[{railway}]},0),strategy}]};
+  },
   async driving(){return {duration:7200,tolls:50,distance:150000};},
 };}
 const fakeMcp={async weather(){return {days:[{date:'2099-09-26',day:'晴',night:'晴',high:'20',low:'10'}]};}};
@@ -42,8 +46,8 @@ test('HTTP plan, leg, return and finish work end to end; old endpoints are gone;
   // Contract C8: the plan carries only the station name as a hint; the station is searched later, when a route needs it.
   assert.equal(plan.status,200);assert.equal(plan.body.spots[0].spot.name,'灵山大佛');assert.equal(plan.body.spots[0].stationHint,'无锡站');assert.equal(plan.body.spots[0].station,undefined);
   const {input}=plan.body,{spot,stationHint}=plan.body.spots[0];
-  const leg=await post(on,'/api/leg',{input,spot,stationHint});assert.equal(leg.status,200);assert.equal(leg.body.leg.fastest,'transit');assert.equal(leg.body.leg.spot.level,'5A');
-  const back=await post(on,'/api/leg/return',{input,spot,strategy:'8',via:'direct'});assert.equal(back.status,200);assert.ok(back.body.back.drive);
+  const leg=await post(on,'/api/leg',{input,spot,stationHint});assert.equal(leg.status,200);assert.equal(leg.body.leg.fastest,'transit');assert.equal(leg.body.leg.fastSeconds,6300);assert.equal(leg.body.leg.spot.level,'5A');
+  const back=await post(on,'/api/leg/return',{input,spot,strategy:'8',via:'direct'});assert.equal(back.status,200);assert.equal(back.body.back.transit.seconds,6300);assert.ok(back.body.back.drive);
   const fin=await post(on,'/api/ask/finish',{input,prefs:{styles:['classic']},round:{},places:[{name:'灵山大佛',city:'无锡',adcode:'320200',oneWayMinutes:120,fits:true}]});
   assert.equal(fin.status,200);assert.ok(fin.body.summary);assert.equal(fin.body.weather.length,1);
   for(const old of ['/api/query','/api/candidates','/api/ask'])assert.equal((await post(on,old,{})).status,404);
