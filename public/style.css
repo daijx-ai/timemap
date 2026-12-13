@@ -419,3 +419,24 @@ details.direct[open] #direct-results{min-height:min(60dvh,360px)}
 /* "看这次实测" in the example line: a text button, no box. */
 .example-open{min-height:0;padding:0 0 0 6px;font-size:12px;color:var(--blue);background:none;text-decoration:underline;text-underline-offset:2px;display:inline}
 .example-open:hover{background:none;color:var(--blue-hover)}
+
+.example-source{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 6px;color:var(--muted);font-size:12px}
+.example-source a{min-height:30px}
+#map-empty.map-prompt #empty-start,.exploration:has(.map-prompt) :is(.map-toolbar,.map-legend){display:none}
+#map-empty.map-prompt #retry-map{display:inline-flex;margin:8px 0 0;min-height:36px;font-size:13px}
+@media (min-width:900px) and (min-height:501px){
+  .explore-has-results #map-empty.map-prompt{right:min(460px,50%);padding:12px}
+}
+@media (max-width:760px) and (min-height:501px), (max-width:760px) and (orientation:portrait){
+  #map-empty.map-prompt{bottom:64dvh;padding:0 44px}
+  #map-empty.map-prompt .empty-mark{display:none}
+  #map-empty.map-prompt .empty-description{margin:0;font-size:11px;line-height:1.4}
+  #map-empty.map-prompt h3{font-size:16px;margin:0 0 4px}
+}
+@media (min-width:761px) and (max-width:899px), (orientation:landscape) and (max-height:500px){
+  .map-mode #map-empty.map-prompt{left:var(--side);padding:12px}
+}
+
+@media (orientation:landscape) and (max-height:500px){
+  #map-empty.map-prompt .empty-mark{display:none}
+}
