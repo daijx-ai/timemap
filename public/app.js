@@ -4,8 +4,8 @@ import {examplesFor} from './examples.js?v=0.8.5';
 const $=s=>document.querySelector(s);
 // Compact layout, shared with style.css (contract C1): phones, portrait tablets up to 899px and short landscape screens.
 const COMPACT_MQ='(max-width:899px), (orientation:landscape) and (max-height:500px)';const isCompact=()=>matchMedia(COMPACT_MQ).matches;
-const state={origin:null,pendingDirect:null,busy:false,searchSeq:{origin:0,direct:0},map:{pick:null,points:[],legs:[],spokes:[],ends:null},session:null,selected:null,mapFailed:false};
-const mapView=new InteractiveMap({container:$('#map-sdk'),empty:$('#map-empty'),onPick:pickMapLocation,onSelect:i=>selectSpot(i),onReady:()=>{state.mapFailed=false;connectionStatus();},onError:m=>{state.mapFailed=true;$('#connection-notice').hidden=false;feedback(m,true);connectionStatus();}});
+const state={origin:null,pendingDirect:null,busy:false,searchSeq:{origin:0,direct:0},map:{pick:null,points:[],legs:[],spokes:[],ends:null},session:null,selected:null,mapFailed:false,mapDeferred:location.hash==='#xian'};
+const mapView=new InteractiveMap({container:$('#map-sdk'),empty:$('#map-empty'),onPick:pickMapLocation,onSelect:i=>selectSpot(i),onReady:()=>{state.mapFailed=false;connectionStatus();},onError:m=>{state.mapFailed=true;$('#connection-notice').hidden=false;$('#map-empty').classList.add('map-prompt');announce(m);connectionStatus();}});
 
 // ---------- helpers ----------
 function node(tag,attrs={},...children){const n=document.createElement(tag);for(const [k,v]of Object.entries(attrs)){if(v===null||v===undefined||v===false)continue;if(k==='class')n.className=v;else if(k.startsWith('on'))n.addEventListener(k.slice(2),v);else n.setAttribute(k,v===true?'':v);}for(const c of children.flat()){if(c!==null&&c!==undefined&&c!==false)n.append(c instanceof Node?c:document.createTextNode(String(c)));}return n;}
@@ -14,19 +14,21 @@ const money=v=>v==null?'':`¥${Number(v).toFixed(0)}`;
 const dateTime=v=>v?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(v)):'';
 const tierOf=s=>s==null?0:fitsWithin(s,1)?1:fitsWithin(s,2)?2:fitsWithin(s,3)?3:4;
 const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let toastTimer;
 // Screen readers hear progress through #sr-status, which stays outside any panel that may be hidden.
 function announce(text){const sr=$('#sr-status');if(sr&&text)sr.textContent=text;}
 // keep: also shown on portrait phones while the result sheet is open (other notes are hidden there to keep the map free).
 function feedback(text,error=false,{keep=false}={}){clearTimeout(toastTimer);$('#feedback').textContent=text;$('#feedback').classList.toggle('error',error);$('#feedback').classList.toggle('keep',keep);announce(text);if(text&&!error)toastTimer=setTimeout(()=>{$('#feedback').textContent='';},6000);}
 async function api(path,data){let response;try{response=await fetch(path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}catch{throw new Error('网络连接失败，请检查网络后重试。');}let body;try{body=await response.json();}catch{throw new Error('服务返回了无法读取的内容，请重试。');}if(!response.ok){const err=new Error(body.error?.message||'请求失败。');err.code=body.error?.code;throw err;}return body;}
+// The same recovery is available whether AMap stops while choosing places, looking up a route, or returning.
+function exampleButton(){return node('button',{type:'button',class:'example-open',onclick:showExample},'看这次实测');}
+function providerLimitFeedback(message){feedback(message,true,{keep:true});$('#feedback').append(' ',exampleButton());}
 function mapMode(on){$('#explore').classList.toggle('map-mode',on);requestAnimationFrame(()=>mapView.resize());}
 // Only hides the notice: it is shown by onError when the map really fails, not while it is still loading.
 function connectionStatus(){
   if(mapView.ready)$('#connection-notice').hidden=true;
-  $('#service-status').textContent=mapView.ready?'':state.mapFailed?'地图没有连上':'地图加载中…';
-  const dot=$('.status-dot'),label=mapView.ready?'地图已连接':state.mapFailed?'地图没有连上':'地图加载中';
+  $('#service-status').textContent=mapView.ready?'':state.mapDeferred?'地图尚未加载':state.mapFailed?'地图没有连上':'地图加载中…';
+  const dot=$('.status-dot'),label=mapView.ready?'地图已连接':state.mapDeferred?'地图尚未加载':state.mapFailed?'地图没有连上':'地图加载中';
   dot.classList.toggle('connected',mapView.ready);dot.setAttribute('role','img');dot.title=label;dot.setAttribute('aria-label',label);
 }
 function fitMap(){mapView.render(state.map.points,state.map.legs,state.selected,true,{spokes:state.map.spokes,ends:state.map.ends});}
@@ -99,10 +101,10 @@ function needOrigin(text='先选一个出发地'){
   $('#step-origin').scrollIntoView({behavior:reduced()?'auto':'smooth',block:'start'});
   $('#ask-origin-input').focus({preventScroll:true});
 }
-function originAlert(text){const box=$('#origin-alert');box.hidden=false;box.replaceChildren(icon('circle-alert'),node('span',{},text));}
+function originAlert(text,code){const box=$('#origin-alert');box.hidden=false;box.replaceChildren(icon('circle-alert'),node('span',{},text,code==='PROVIDER_LIMIT'?exampleButton():null));}
 async function setOrigin(p){
   $('#origin-alert').hidden=true;const seq=++state.searchSeq.origin;
-  try{if(!p.citycode){const r=await api('/api/location',{location:p.location});p={...r.point,name:p.name,address:p.address||r.point.name};}}catch(e){originAlert(e.message);return;}
+  try{if(!p.citycode){const r=await api('/api/location',{location:p.location});p={...r.point,name:p.name,address:p.address||r.point.name};}}catch(e){originAlert(e.message,e.code);return;}
   if(seq!==state.searchSeq.origin)return;
   state.origin=p;updateAskOrigin();prefsChanged();state.map={...state.map,points:[originPoint(p)],spokes:[],legs:[],ends:null};state.selected=null;fitMap();
   // A destination picked before the origin is looked up now (B5).
@@ -112,7 +114,7 @@ function locateBusy(on){const b=$('#ask-locate');b.disabled=on;b.classList.toggl
 $('#ask-locate').addEventListener('click',()=>{
   if(!navigator.geolocation){originAlert('这个浏览器不支持定位。直接在上面的输入框搜地点，或点下面的常用城市。');$('#ask-origin-input').focus();return;}
   locateBusy(true);
-  navigator.geolocation.getCurrentPosition(async pos=>{try{const r=await api('/api/location',{location:`${pos.coords.longitude.toFixed(6)},${pos.coords.latitude.toFixed(6)}`,gps:true});await setOrigin({...r.point,name:shortPlace(r.point.name),address:'你的当前位置 · '+r.point.name});}catch(e){originAlert(e.message);}finally{locateBusy(false);}},
+  navigator.geolocation.getCurrentPosition(async pos=>{try{const r=await api('/api/location',{location:`${pos.coords.longitude.toFixed(6)},${pos.coords.latitude.toFixed(6)}`,gps:true});await setOrigin({...r.point,name:shortPlace(r.point.name),address:'你的当前位置 · '+r.point.name});}catch(e){originAlert(e.message,e.code);}finally{locateBusy(false);}},
     e=>{locateBusy(false);originAlert(e.code===1?'没有拿到位置权限。直接在上面的输入框搜地点，或点下面的常用城市就行。':'暂时定不到位置。直接在上面的输入框搜地点，或点下面的常用城市就行。');$('#ask-origin-input').focus();},{timeout:12000,maximumAge:300000,enableHighAccuracy:false});
 });
 // onShow runs whenever the result list changes (the destination box uses it to stay in view).
@@ -120,22 +122,22 @@ function searchBox(input,out,onPick,seqKey,onShow=()=>{}){
   let timer;
   const run=async()=>{const q=input.value.trim();if(q.length<2){out.replaceChildren();return;}const seq=++state.searchSeq[seqKey];out.replaceChildren(node('p',{class:'origin-searching'},icon('loader-circle'),'正在搜索…'));onShow();
     try{const r=await api('/api/places?q='+encodeURIComponent(q));if(seq!==state.searchSeq[seqKey])return;out.replaceChildren(...(r.points.length?r.points.slice(0,6).map(p=>node('button',{type:'button',role:'option',onclick:()=>{out.replaceChildren();onPick(p);}},icon('map-pin'),node('span',{},p.name,node('small',{},p.address)))):[node('p',{class:'origin-searching'},'没找到，换个说法试试，比如加上城市名。')]));onShow();}
-    catch(e){if(seq===state.searchSeq[seqKey]){out.replaceChildren(node('p',{class:'origin-searching error'},e.message));onShow();}}};
-  const later=()=>{clearTimeout(timer);timer=setTimeout(run,350);};
+    catch(e){if(seq===state.searchSeq[seqKey]){out.replaceChildren(node('p',{class:'origin-searching error'},e.message,e.code==='PROVIDER_LIMIT'?exampleButton():null));onShow();}}};
+  const later=()=>{clearTimeout(timer);const seq=++state.searchSeq[seqKey];timer=setTimeout(()=>{if(seq===state.searchSeq[seqKey])return run();},350);};
   // Pinyin input fires input events for every keystroke of an unfinished word; search once the word is chosen.
   input.addEventListener('input',e=>{if(e.isComposing)return;later();});
   input.addEventListener('compositionend',later);
   input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();clearTimeout(timer);run();}});
 }
 searchBox($('#ask-origin-input'),$('#ask-origin-results'),p=>setOrigin(p),'origin');
-for(const b of document.querySelectorAll('[data-city]'))b.addEventListener('click',async()=>{b.classList.add('loading');try{const r=await api('/api/location',{location:b.dataset.loc});await setOrigin({...r.point,name:b.dataset.city+'市中心',address:r.point.name});}catch(e){originAlert(e.message);}finally{b.classList.remove('loading');}});
+for(const b of document.querySelectorAll('[data-city]'))b.addEventListener('click',async()=>{b.classList.add('loading');try{const r=await api('/api/location',{location:b.dataset.loc});await setOrigin({...r.point,name:b.dataset.city+'市中心',address:r.point.name});}catch(e){originAlert(e.message,e.code);}finally{b.classList.remove('loading');}});
 $('#origin-change').addEventListener('click',()=>{state.origin=null;prefsChanged();state.map.points=[];state.map.spokes=[];state.map.legs=[];drawMap();updateAskOrigin();$('#ask-origin-input').value='';$('#ask-origin-input').focus();});
 function endPicking(){$('#explore').classList.remove('picking');$('#pick-banner').hidden=true;state.map.pick=null;mapView.setPick(null);}
-$('#ask-mappick').addEventListener('click',()=>{if(!mapView.ready){originAlert('地图还在加载，请稍等几秒再试。');return;}$('#explore').classList.add('picking');$('#pick-banner').hidden=false;state.map.pick='origin';mapView.setPick('origin');requestAnimationFrame(()=>mapView.resize());});
+$('#ask-mappick').addEventListener('click',()=>{if(!mapView.ready){if(state.mapDeferred)startMap();originAlert('地图还在加载，请稍等几秒再试。');return;}$('#explore').classList.add('picking');$('#pick-banner').hidden=false;state.map.pick='origin';mapView.setPick('origin');requestAnimationFrame(()=>mapView.resize());});
 $('#pick-cancel').addEventListener('click',endPicking);
 async function pickMapLocation(which,location){
   if(state.busy||state.map.pick!==which)return;endPicking();
-  try{const r=await api('/api/location',{location});await setOrigin({...r.point,name:shortPlace(r.point.name),address:'地图上选的点 · '+r.point.name});}catch(e){originAlert(e.message);}
+  try{const r=await api('/api/location',{location});await setOrigin({...r.point,name:shortPlace(r.point.name),address:'地图上选的点 · '+r.point.name});}catch(e){originAlert(e.message,e.code);}
 }
 
 // ---------- step 2: preferences ----------
@@ -217,6 +219,7 @@ function startProgress(){clearInterval(progress.timer);Object.assign(progress,{s
 function endProgress(text,kind){clearInterval(progress.timer);progress.final={text,kind};renderProgress();announce(text);}
 function busyButton(){const text=progress.step===0?'AI 正在挑地方…':progress.step===1?'正在查路线…':'正在写总结…',b=$('#ask-send');if(b.textContent!==text)b.replaceChildren(node('span',{},text),icon('loader-circle'));}
 function setBusy(on){
+  if(on){leaveExample();if(state.mapDeferred)startMap();}
   state.busy=on;$('#ask-form').classList.toggle('busy',on);$('#ask-send').disabled=on;
   if(on)busyButton();else updateSend();
   document.querySelectorAll('#next-round button,#next-round input,#results [data-act="retry"]').forEach(b=>b.disabled=on);
@@ -276,13 +279,10 @@ async function runRound({direction='',label=''}){
     // per-request limits. A rate limit stops both workers; the places not reached are marked, not left spinning.
     let next=0,stop=null,done=0;
     const worker=async()=>{while(!stop&&next<round.spots.length){const i=next++,item=round.spots[i];item.status='active';renderCard(i);liveMap();
-      for(let attempt=0;;attempt++){
-        try{item.leg=(await api('/api/leg',{input:s.input,spot:item.spot,station:item.station??null,stationHint:item.stationHint||''})).leg;item.status='done';break;}
-        catch(e){
-          if(e.code==='PROVIDER_LIMIT'&&attempt<2){await sleep((attempt?3000:1500)+Math.random()*500);continue;}
-          if(FATAL.includes(e.code)){stop=stop||e;item.status='pending';break;}
-          item.status='fail';item.error=e.message;break;
-        }
+      try{item.leg=(await api('/api/leg',{input:s.input,spot:item.spot,station:item.station??null,stationHint:item.stationHint||''})).leg;item.status='done';}
+      catch(e){
+        if(FATAL.includes(e.code)){stop=stop||e;item.status='pending';}
+        else{item.status='fail';item.error=e.message;}
       }
       if(item.status==='pending')break;
       renderCard(i);liveMap(true);done++;
@@ -291,7 +291,7 @@ async function runRound({direction='',label=''}){
     await Promise.all([worker(),worker()]);
     if(stop&&wholeRound(stop))throw stop;
     let skipped=0;
-    if(stop)for(const x of round.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error='查询太频繁，这个没来得及查';skipped++;}
+    if(stop)for(const x of round.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error=stop.code==='PROVIDER_LIMIT'?stop.message:'查询太频繁，这个没来得及查';skipped++;}
     sortRound(s,round);progress.step=2;progress.headline='';busyButton();renderSession();if(state.selected==null)fitMap();renderProgress();
     // Contract C9: only places with a usable time that the visitor did not turn down.
     const places=round.spots.filter(x=>x.leg&&x.status!=='rejected').map(x=>({x,p:pick(s,x)})).filter(({p})=>p.seconds!=null).map(({x,p})=>({
@@ -299,7 +299,8 @@ async function runRound({direction='',label=''}){
       oneWayMinutes:minutesOf(p.seconds),oneWayText:duration(p.seconds),mode:p.mode,rail:p.mode==='transit'&&!!x.leg.transit?.rail,rough:p.rough,fits:p.fits,contrast:p.fits&&contrastOf(x.straightKm,x.leg,p.mode,p.seconds),
       style:x.style||'',level:x.spot.level||null,rating:x.spot.rating??null}));
     // Nothing to sum up: say so here instead of sending an empty request the server must refuse.
-    if(!places.length)round.summary=skipped?'这批都没来得及查，过一分钟点卡片上的“重新查”':'这批都没查到可用的单程时间，换个方向或放宽条件再试试';
+    if(stop?.code==='PROVIDER_LIMIT')round.summary=stop.message;
+    else if(!places.length)round.summary=skipped?'这批都没来得及查，过一分钟点卡片上的“重新查”':'这批都没查到可用的单程时间，换个方向或放宽条件再试试';
     else try{
       const asked={hours:s.prefs.hours,mode:s.prefs.mode,rejected:[...s.rejected]};
       const fin=await api('/api/ask/finish',{input:s.input,prefs:s.prefs,round:{liked:refsOf(s,s.liked),rejected:refsOf(s,s.rejected)},places});
@@ -313,14 +314,15 @@ async function runRound({direction='',label=''}){
     }catch{if(round.summary===null)round.summary='';}
     progress.step=3;renderSession();storeSession(s);
     const secs=Math.round((Date.now()-progress.start)/1000);
-    if(skipped)endProgress(`有 ${skipped} 个地方没来得及查（服务太忙），过一分钟点卡片上的“重新查”`,'warning');
+    if(stop?.code==='PROVIDER_LIMIT'){endProgress(stop.message,'warning');providerLimitFeedback(stop.message);}
+    else if(skipped)endProgress(`有 ${skipped} 个地方没来得及查（服务太忙），过一分钟点卡片上的“重新查”`,'warning');
     else endProgress(`查完了，用时 ${secs} 秒`,'done');
   }catch(e){
     if(round&&!round.spots.some(x=>x.leg))s.rounds.pop();
     else if(round){for(const x of round.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error='这次没查完，可以点“重新查”';}if(round.summary===null)round.summary='';storeSession(s);}
     endProgress(e.message,'error');feedback(e.message,true);if(s.rounds.length)renderSession();else hideResults();
     // AMap's monthly quota used up (there is no round cap of our own): the recorded result is one click away.
-    if(e.code==='PROVIDER_LIMIT')$('#feedback').append(' ',node('button',{type:'button',class:'example-open',onclick:openExample},'看这次实测'));
+    if(e.code==='PROVIDER_LIMIT')providerLimitFeedback(e.message);
   }
   finally{clearInterval(progress.timer);setBusy(false);updateAskOrigin();}
 }
@@ -375,6 +377,8 @@ function renderSession(fit=false,{reveal=false}={}){
   $('#results-title').replaceChildren(...(s.direct?['从',keep(s.origin.name),'到',keep(r.spots[0]?.spot.name||'目的地')]:['从',keep(s.origin.name),'出发']));
   $('#result-meta').textContent=metaText(s,r);
   const head=[];
+  const source=node('a',{href:'https://github.com/daijx-ai/timemap',target:'_blank',rel:'noopener noreferrer'},'查看 GitHub 源码',icon('arrow-up-right'));
+  if(isRecording(s))head.push(node('p',{class:'example-source'},'2026-12-11 实测',source));
   if(!s.direct){
     if(r.profile)head.push(node('p',{class:'profile-bar'},icon('sparkles'),r.profile));
     const timed=r.spots.some(x=>x.status!=='rejected'&&x.leg&&pick(s,x).seconds!=null);
@@ -386,6 +390,7 @@ function renderSession(fit=false,{reveal=false}={}){
       const line=`AI 提了 ${c.proposed} 个，高德核对后留下 ${kept} 个${filled?`，另按风格补 ${filled} 个`:''}${n?`，筛掉 ${n} 个`:''}`;
       head.push(n?node('details',{class:'check-log'},node('summary',{},line),node('ul',{},c.dropped.map(d=>node('li',{},`${d.name}：${d.reason}`)))):node('p',{class:'check-log'},line));}
   }
+  if(!isRecording(s))head.push(node('p',{class:'fineprint'},source));
   $('#results').replaceChildren(...head,...groupedCards(s,r));
   let restored=0;
   if(overOpen){const g=$('#results details.over-group');if(g)g.open=true;}
@@ -480,7 +485,7 @@ function cardNode(x,i){
   const s=state.session,r=lastRound(s),sp=x.spot,l=x.leg,h=s.prefs.hours,p=pick(s,x),sec=p.seconds,fits=p.fits,done=x.status==='done';
   if(x.status==='rejected')return node('article',{class:'spot-card rejected',id:'spot-'+i,'data-key':sp.name},node('span',{},`不再推荐 ${sp.name}`),node('button',{type:'button',onclick:()=>react(i,'undo')},'撤销'));
   const liked=s.liked.includes(sp.name),km=node('span',{class:'km'},`直线 ${x.straightKm} 公里`);
-  const thumb=sp.photos?.[0]?node('img',{src:sp.photos[0],alt:'',loading:'lazy',referrerpolicy:'no-referrer',onerror:e=>e.target.replaceWith(node('span',{class:'thumb-fallback'},sp.name.slice(0,1)))}):node('span',{class:'thumb-fallback'},sp.name.slice(0,1));
+  const thumb=sp.photos?.[0]&&!state.mapDeferred&&!isRecording(s)?node('img',{src:sp.photos[0],alt:'',loading:'lazy',referrerpolicy:'no-referrer',onerror:e=>e.target.replaceWith(node('span',{class:'thumb-fallback'},sp.name.slice(0,1)))}):node('span',{class:'thumb-fallback'},sp.name.slice(0,1));
   let headline;
   if(done&&sec!=null)headline=node('div',{class:'headline'},km,node('strong',{},'约 '+duration(sec)),node('span',{class:'mode'},icon(p.mode==='drive'?'route':'train-front'),modeName(l,p,s.prefs.mode)),
     fits&&contrastOf(x.straightKm,l,p.mode,sec)?node('span',{class:'contrast-tag'},'看着远，其实近'):null,
@@ -604,6 +609,8 @@ function detailNode(x){
     fine?node('p',{class:'fineprint'},fine):null);
 }
 const returnJobs=new WeakMap();
+// Only the first round is recorded. A visitor can still explicitly request another, live round.
+function isRecording(s){return s?.id==='example-xian-2026-12-11'&&s.rounds.length===1;}
 // Opening "怎么去" selects the place on the map without scrolling the card to its top: the details open under the finger.
 function loadReturn(i,details){selectSpot(i,{toggle:false,scroll:false});fillReturn(i,details);revealDetails(details);}
 // Opened near the bottom edge, the details would unfold out of sight: scroll just enough to show their first lines,
@@ -618,12 +625,13 @@ function revealDetails(d){
 async function fillReturn(i,details){
   const s=state.session,r=lastRound(s),x=r?.spots[i],slot=details.querySelector('.return-slot');if(!x?.leg||!slot)return;
   if(x.back){slot.replaceChildren(returnNode(x.back,x));return;}
+  if(isRecording(s)){slot.replaceChildren(node('p',{class:'subtext'},'这次实测未记录返程。'));return;}
   slot.replaceChildren(node('p',{class:'origin-searching'},icon('loader-circle'),'正在查返程…'));
   try{
     if(!returnJobs.has(x)){const own=x.leg.transit?.station,st=own?{...own,citycode:own.citycode||x.spot.citycode,adcode:own.adcode||x.spot.adcode}:x.station;
       returnJobs.set(x,api('/api/leg/return',{input:s.input,spot:x.spot,station:st,strategy:x.leg.transit?.strategy||'8',via:x.leg.transit?.via||'direct',driveOnly:pick(s,x).mode==='drive'}).finally(()=>returnJobs.delete(x)));}
     x.back=(await returnJobs.get(x)).back;slot.replaceChildren(returnNode(x.back,x));if(!state.busy)storeSession(s);
-  }catch(e){slot.replaceChildren(node('p',{class:'warning'},'返程没查到：'+e.message));}
+  }catch(e){slot.replaceChildren(node('p',{class:'warning'},'返程没查到：'+e.message));if(e.code==='PROVIDER_LIMIT')providerLimitFeedback(e.message);}
 }
 // A drive card drives back (the car is at the place), so its return is one line. A transit card lists the taxi to the
 // station and the legs with "进站候车" (AMap's wait and the station allowance), adding up to the return total.
@@ -667,7 +675,7 @@ async function retrySpot(i){
   const s=state.session,r=lastRound(s),x=r?.spots[i];if(!x||state.busy||x.status!=='fail')return;
   x.status='active';delete x.error;renderCard(i);
   try{x.leg=(await api('/api/leg',{input:s.input,spot:x.spot,station:x.station??null,stationHint:x.stationHint||''})).leg;x.status='done';}
-  catch(e){x.status='fail';x.error=['RATE_LIMITED','PROVIDER_LIMIT'].includes(e.code)?'查询还是太频繁，过一分钟再点“重新查”':e.message;}
+  catch(e){x.status='fail';x.error=e.code==='RATE_LIMITED'?'查询还是太频繁，过一分钟再点“重新查”':e.message;if(e.code==='PROVIDER_LIMIT')providerLimitFeedback(e.message);}
   if(lastRound(state.session)!==r)return;
   sortRound(s,r);renderSession();storeSession(s);
 }
@@ -740,7 +748,7 @@ searchBox($('#direct-input'),$('#direct-results'),p=>{
 },'direct',revealDirect);
 async function lookDirect(p){
   if(state.busy)return;
-  let spot=p;try{if(!p.citycode){const r=await api('/api/location',{location:p.location});spot={...r.point,name:p.name,address:p.address};}}catch(e){feedback(e.message,true);return;}
+  let spot=p;try{if(!p.citycode){const r=await api('/api/location',{location:p.location});spot={...r.point,name:p.name,address:p.address};}}catch(e){if(e.code==='PROVIDER_LIMIT')providerLimitFeedback(e.message);else feedback(e.message,true);return;}
   const pr=currentPrefs(),dates=travelDates(pr.days);
   state.session={id:crypto.randomUUID(),savedAt:new Date().toISOString(),origin:state.origin,prefs:pr,rounds:[],liked:[],rejected:[],direct:true,input:{mode:'discover',prefer:pr.mode,originText:state.origin.name,destinationText:'',origin:state.origin,destination:null,...dates,maxHours:pr.hours,budget:100000,bufferMinutes:30,radiusKm:2500}};
   const R=6371,rad=Math.PI/180,[x1,y1]=state.origin.location.split(',').map(Number),[x2,y2]=spot.location.split(',').map(Number);
@@ -748,7 +756,7 @@ async function lookDirect(p){
   const round={number:1,profile:'',summary:null,directions:[],weather:[],queriedAt:new Date().toISOString(),spots:[{spot:{...spot,city:shortPlace(spot.address||'')},station:null,stationHint:'',highlight:'',straightKm:km,status:'active',leg:null}]};
   state.session.rounds.push(round);state.selected=null;progress.step=1;setBusy(true);renderSession(true,{reveal:true});
   announce(`正在用高德查到${spot.name}要多久…`);
-  try{round.spots[0].leg=(await api('/api/leg',{input:state.session.input,spot:round.spots[0].spot,station:null,stationHint:''})).leg;round.spots[0].status='done';}catch(e){round.spots[0].status='fail';round.spots[0].error=e.message;}
+  try{round.spots[0].leg=(await api('/api/leg',{input:state.session.input,spot:round.spots[0].spot,station:null,stationHint:''})).leg;round.spots[0].status='done';}catch(e){round.spots[0].status='fail';round.spots[0].error=e.message;if(e.code==='PROVIDER_LIMIT')providerLimitFeedback(e.message);}
   round.summary='';renderSession(true);storeSession(state.session);setBusy(false);$('#next-round').hidden=true;
   const q=pick(state.session,round.spots[0]);announce(round.spots[0].leg?(q.seconds!=null?`查好了：到${spot.name}单程约 ${duration(q.seconds)}`:`查好了：到${spot.name}没有算出可靠的时间`):`没查到：${round.spots[0].error}`);
 }
@@ -767,23 +775,48 @@ function renderSaved(list){
 // line: the note shown on opening; an example says where its numbers come from instead of "之前查过的".
 function openSession(s,line='之前查过的结果，出发前请再查一次。'){
   if(state.busy){feedback('正在查询，查完再打开查过的结果。',true);return;}
-  goExplore();state.session=s;state.origin=s.origin;state.selected=null;
+  if(!isRecording(s))leaveExample();
+  goExplore();state.session=s;state.origin=s.origin;state.selected=null;state.pendingDirect=null;
+  $('#direct-results').replaceChildren();
   showPrefs(s.prefs||{});hoursAuto(true);
   $('#ask-input').value=s.prefs?.note||'';const note=$('details.note');if(note)note.open=!!s.prefs?.note;
   // The note goes up first so the map frames the places clear of it (568×320: it covered 出发, Codex acceptance 2026-12-11).
-  feedback(line);
+  if(isRecording(s)){feedback('');announce(line);}else feedback(line);
   updateAskOrigin();prefsChanged();setBusy(false);renderSession(true,{reveal:true});fitMap();
 }
-// A real result recorded on the live site (西安, 2026-12-11), opened without a query: it spends none of the day's AI
-// rounds, so a visitor can see a finished result at once, and still can when the day's rounds are used up (Gemini
-// review 2026-12-11). It is not added to 查过的 until the visitor acts on it.
-async function openExample(){
-  try{
-    const s=await (await fetch('/examples/xian.json?v=0.8.5')).json();
-    openSession(s,'这是 2026-12-11 在高德实测的一次结果：从西安钟楼出发，可以展开“怎么去”看每一段。');
-  }catch{feedback('示例没打开，请刷新页面再试。',true);}
+// The recorded 西安 result opens without a route query, including from #xian when the provider is unavailable.
+// It is not added to 查过的 until the visitor acts on it.
+let exampleLoad=0;
+function leaveExample(){
+  exampleLoad++;
+  if(location.hash==='#xian')history.replaceState(null,'',location.pathname+location.search);
 }
-$('#open-example')?.addEventListener('click',openExample);
+async function openExample(){
+  const load=++exampleLoad;
+  // Do not let a pending keystroke send a search or replace the recording after the switch.
+  state.searchSeq.origin++;state.searchSeq.direct++;
+  try{
+    const response=await fetch('/examples/xian.json?v=0.8.5');
+    if(!response.ok)throw new Error('example unavailable');
+    const s=await response.json();
+    if(load!==exampleLoad)return null;
+    if(!s?.origin?.name||!Array.isArray(s.rounds)||!isRecording(s)||!s.rounds[0].spots?.length||s.rounds[0].spots.some(x=>!x?.spot?.name||!x.leg))throw new Error('invalid example');
+    normalizeSession(s);
+    openSession(s,'这是 2026-12-11 在高德实测的一次结果：从西安钟楼出发，可以展开“怎么去”看每一段。');return true;
+  }catch{if(load!==exampleLoad)return null;feedback('示例没打开，请再点“看这次实测”重试，或选出发地重新查询。',true);return false;}
+}
+function showExample(){
+  if(state.busy){feedback('正在查询，查完再打开实测。',true);return;}
+  if(location.hash==='#xian')followExampleLink();else location.hash='xian';
+}
+async function followExampleLink(){
+  if(location.hash==='#xian'){
+    if(state.busy){leaveExample();return;}
+    if(await openExample()===false&&location.hash==='#xian'){history.replaceState(null,'',location.pathname+location.search);if(!hasResults())hideResults();}
+  }else{exampleLoad++;if(state.mapDeferred||isRecording(state.session))hideResults();}
+}
+window.addEventListener('hashchange',followExampleLink);
+$('#open-example')?.addEventListener('click',showExample);
 function goExplore(){$('#explore').hidden=false;$('#saved').hidden=true;$('#show-explore').classList.add('active');$('#show-saved').classList.remove('active');requestAnimationFrame(()=>mapView.resize());}
 $('#show-explore').addEventListener('click',goExplore);
 $('#show-saved').addEventListener('click',()=>{$('#explore').hidden=true;$('#saved').hidden=false;$('#show-explore').classList.remove('active');$('#show-saved').classList.add('active');refreshSaved();});
@@ -798,7 +831,8 @@ const hasResults=()=>!!state.session?.rounds.length;
 function hideResults(){if($('#feedback').classList.contains('keep'))feedback('');$('#result-section').hidden=true;$('#open-results').hidden=!hasResults();$('#explore').classList.remove('explore-has-results');mapMode(false);
   if(lastRound(state.session))requestAnimationFrame(()=>requestAnimationFrame(showAll));}
 for(const [id,delta]of [['zoom-in',1],['zoom-out',-1]])$('#'+id).addEventListener('click',()=>mapView.zoomBy(delta));
-$('#retry-map').addEventListener('click',()=>{$('#connection-notice').hidden=true;state.mapFailed=false;connectionStatus();mapView.init();});
+function startMap(){$('#map-empty').classList.remove('map-prompt');$('#connection-notice').hidden=true;state.mapFailed=false;state.mapDeferred=false;$('#retry-map').textContent='重新加载地图';connectionStatus();mapView.init();}
+$('#retry-map').addEventListener('click',startMap);
 $('#close-results').addEventListener('click',hideResults);
 $('#open-results').addEventListener('click',()=>{if(hasResults())renderSession(true,{reveal:true});});
 $('#about-data').addEventListener('click',()=>$('#data-info').showModal());
@@ -810,5 +844,13 @@ $('#empty-start').addEventListener('click',()=>{mapMode(false);$('#ask-locate').
 matchMedia(COMPACT_MQ).addEventListener('change',e=>{if(e.matches&&!$('#result-section').hidden)mapMode(true);});
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(!$('#explore').hidden)mapView.resize();},300);});
 document.querySelectorAll('.map-pick').forEach(el=>el.remove());
-connectionStatus();refreshSaved();mapView.init();api('/api/status').catch(e=>feedback(e.message,true));
+connectionStatus();refreshSaved();
 updateAskOrigin();prefsChanged();
+// A shared recording opens without loading the provider SDK, querying routes or asking for location.
+if(state.mapDeferred){
+  $('#map-empty').classList.add('map-prompt');
+  $('#map-empty h3').textContent='先看看这次实测';
+  $('#map-empty .empty-description').textContent='展开「怎么去」看路线，或加载地图查看位置。';
+  $('#retry-map').textContent='加载地图';
+  followExampleLink();
+}else{startMap();api('/api/status').catch(e=>feedback(e.message,true));}

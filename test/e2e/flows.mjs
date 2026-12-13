@@ -451,9 +451,15 @@ const FLOWS={
     const run=await open(size,'s6'),{page,calls}=run,c=(n,ok,seen)=>check(size,'example',n,ok,seen);
     try{
       await page.locator('#open-example').click();await page.waitForSelector('#results .spot-card',{timeout:8000});await sleep(600);
-      const v=await page.evaluate(()=>({cards:document.querySelectorAll('#results .spot-card').length,title:document.querySelector('#results-title')?.textContent,note:document.querySelector('#feedback')?.textContent}));
+      const v=await page.evaluate(()=>({cards:document.querySelectorAll('#results .spot-card').length,title:document.querySelector('#results-title')?.textContent,note:document.querySelector('.example-source')?.innerText}));
       c('q “看这次实测”直接打开西安的结果',v.cards===6&&/西安钟楼/.test(v.title),JSON.stringify(v));
-      c('q 打开示例不发 AI 请求',calls.plan.length===0&&calls.leg.length===0,`plan=${calls.plan.length} leg=${calls.leg.length}`);
+      const link=page.locator('.example-source a');
+      c('q 实测结果可打开项目源码',await link.isVisible()&&await link.getAttribute('href')==='https://github.com/daijx-ai/timemap','');
+      await page.locator('.over-group > summary').click();
+      await page.locator('[data-key="武当山"] .how > summary').click();
+      await page.locator('[data-key="武当山"] .return-slot').getByText('这次实测未记录返程。').waitFor();
+      const queries=['plan','leg','finish','ret','location','places'].filter(k=>calls[k].length);
+      c('q 打开实测和超时景点的路线不发查询',!queries.length,queries.join(', '));
       c('q 提示说明这是哪天的实测',/2026-12-11/.test(v.note||''),v.note);
       check(size,'example','无页面报错',!run.errors.length,run.errors.join(' | '));
     }finally{await run.close();}
