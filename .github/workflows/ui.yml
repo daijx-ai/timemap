@@ -13,12 +13,10 @@ jobs:
       matrix:
         gl: ["1"]
         part:
-          - "matrix.mjs $URL --jobs=1 --sizes=android-tall,ipad-pro11-p,edge-761"
-          - "labels.mjs $URL 0/5"
-          - "labels.mjs $URL 1/5"
-          - "labels.mjs $URL 2/5"
-          - "labels.mjs $URL 3/5"
-          - "labels.mjs $URL 4/5"
+          - "trains.mjs $URL shots"
+          - "matrix.mjs $URL --jobs=1 --sizes=phone-se1,android-s,iphone14,phone-land"
+          - "matrix.mjs $URL --jobs=1 --sizes=ipad-p,edge-761,narrow-900,laptop-1280,mac-1440"
+          - "flows.mjs $URL --jobs 2 --flow example,rows,reframe --size phone-se1,iphone14,phone-land,ipad-p,laptop-1280"
     env:
       URL: https://timemap.daijx.com
       GL: ${{ matrix.gl }}
@@ -29,3 +27,6 @@ jobs:
           node-version: 22
       - run: sudo apt-get install -y -q fonts-noto-cjk && npm i --no-save playwright && npx playwright install --with-deps chromium
       - run: node test/e2e/${{ matrix.part }}
+      - uses: actions/upload-artifact@v4
+        if: always() && startsWith(matrix.part, 'trains')
+        with: {name: trains-shots, path: shots}

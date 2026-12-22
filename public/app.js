@@ -1,7 +1,14 @@
+<<<<<<< HEAD
 import {refreshRecordedTrip} from './timing.js?v=0.9.2';
 import {InteractiveMap} from './map.js?v=0.9.2';
 import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.9.2';
 import {examplesFor} from './examples.js?v=0.9.2';
+=======
+import {refreshRecordedTrip,catchable} from './timing.js?v=0.10.0';
+import {InteractiveMap} from './map.js?v=0.10.0';
+import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.10.0';
+import {examplesFor} from './examples.js?v=0.10.0';
+>>>>>>> daijx-ai/trains
 const $=s=>document.querySelector(s);
 // Compact layout, shared with style.css (contract C1): phones, portrait tablets up to 899px and short landscape screens.
 const COMPACT_MQ='(max-width:899px), (orientation:landscape) and (max-height:500px)';const isCompact=()=>matchMedia(COMPACT_MQ).matches;
@@ -604,11 +611,30 @@ function routeRows(route,endName,lead=[],tail=[],station=0,startName='',compact=
 }
 const firstTrain=t=>t?.routes?.[0]?.legs?.find(l=>l.mode==='铁路');
 const railNote=t=>!t?.rail?'':t.routes?.[0]?.timing?.kind!=='clock'?'时刻或接驳信息不全，耗时仅供参考':`按 ${firstTrain(t).name} 估算，其他车次查 12306`;
-// How long before departure to set off. AMap gives one or two trains, not the timetable, so no clock time is suggested.
-function leaveNote(t,lead=0,from='出门'){
+// How long before departure to set off, then the day's trains that can still be caught from `start` ("YYYY-MM-DDTHH:MM").
+// AMap gives one or two trains, not the timetable; when the day's trains are not available the text points to 12306.
+function leaveNote(t,start,lead=0,from='出门'){
   const r=t?.routes?.[0],i=r?.timing?.kind==='clock'?r.legs.findIndex(l=>l.mode==='铁路'):-1;if(i<0)return null;
   const before=lead+r.legs.slice(0,i).reduce((n,l)=>n+(l.duration||0),0)+r.timing.waits[i],l=r.legs[i],dep=railClock(l).split('–')[0];
-  return node('p',{class:'subtext'},`开车前约 ${duration(before)}${from}。这里按 ${l.name}${dep?`（${dep} 开）`:''}估算，高德只给出部分车次，更合适的班次请查 12306。`);
+  const source=node('span',{},`这里按 ${l.name}${dep?`（${dep} 开）`:''}估算，高德只给出部分车次，更合适的班次请查 12306。`),slot=node('div',{class:'trains-slot'});
+  // One change of trains needs two timetables that fit together: leave that to 12306.
+  if(start&&!isRecording(state.session)&&r.legs.filter(v=>v.mode==='铁路').length===1)fillTrains(slot,source,l,start,before,from);
+  return node('div',{},node('p',{class:'subtext'},`开车前约 ${duration(before)}${from}。`,source),slot);
+}
+const trainJobs=new Map();
+async function fillTrains(slot,source,leg,start,before,from){
+  const [date,time]=start.split('T'),id=[leg.from,leg.to,date].join('|');
+  slot.append(node('p',{class:'origin-searching'},icon('loader-circle'),'正在查当天车次…'));
+  try{
+    if(!trainJobs.has(id))trainJobs.set(id,api('/api/trains',{from:leg.from,to:leg.to,date}));
+    const {trains}=await trainJobs.get(id),earliest=time.slice(0,2)*60+ +time.slice(3,5)+Math.ceil(before/60);
+    const {shown,count,last,typical}=catchable(trains,leg,earliest),ride=Math.round((leg.duration||0)/60),slower=typical-ride;
+    if(!last){slot.replaceChildren();return;}
+    source.textContent=`单程时间按乘车 ${duration(ride*60)} 算${slower>=5?`，当天多数车要 ${duration(typical*60)}，可能晚到约 ${slower} 分钟`:''}。`;
+    if(!shown.length){slot.replaceChildren(node('p',{class:'warning'},`${time} ${from}，赶不上当天最后一趟 ${last.name}（${last.depart} 开）。`));return;}
+    slot.replaceChildren(node('p',{class:'subtext'},`${time} ${from}，当天赶得上 ${count} 趟${count>shown.length?`，最早的 ${shown.length} 趟`:''}：`),
+      node('ul',{class:'trains'},...shown.map(v=>node('li',{},node('strong',{},`${v.depart}–${v.arrive}`),node('span',{},v.name),node('span',{},duration(v.minutes*60)),node('span',{},v.price?`${v.seat} ${money(v.price)}`:'')))));
+  }catch{trainJobs.delete(id);slot.replaceChildren();}
 }
 const ROUGH_TEXT='高德给的路线很慢，可能要绕山路或坐船，时间仅供参考，出发前请自己核实';
 function outboundNode(x,p){
@@ -644,7 +670,7 @@ function detailNode(x){
   return node('div',{class:'how-body'},
     p.rough?node('p',{class:'subtext'},ROUGH_TEXT+'。'):null,
     compareNode(l,p,s.prefs.mode),
-    node('p',{class:'how-title'},'去程'),rail?leaveNote(t):null,outboundNode(x,p)||node('p',{class:'subtext'},'高德没有查到可用的路线。'),
+    node('p',{class:'how-title'},'去程'),rail?leaveNote(t,s.input?.departure):null,outboundNode(x,p)||node('p',{class:'subtext'},'高德没有查到可用的路线。'),
     node('div',{class:'return-slot'},node('p',{class:'subtext'},'正在准备返程…')),
     node('div',{class:'route-actions'},rail?node('a',{href:'https://www.12306.cn/',target:'_blank',rel:'noreferrer'},'12306 查车次',icon('arrow-up-right')):null,...links),
     fine?node('p',{class:'fineprint'},fine):null);
@@ -687,7 +713,7 @@ function returnNode(b,x){
     const tail=!train&&buffer>0?[{sec:buffer,render:v=>stepRow('出发前后预留',duration(v))}]:[];
     rows=routeRows({...route,duration:route.duration??t.seconds-buffer-(transfer??0)},s.origin.name,lead,tail,train?buffer:0,st?st.name:x.spot.name);
   }
-  return node('div',{},node('p',{class:'how-title'},'返程',s.input?.returnAt?' · '+s.input.returnAt.slice(0,10):''),node('p',{},[tText,dText].join('  |  ')),t?.rail?leaveNote(t,st?(t.transferSeconds??0):0,'离开景区')||node('p',{class:'fineprint'},railNote(t)):null,rows.length?node('div',{class:'journey'},...rows):null);
+  return node('div',{},node('p',{class:'how-title'},'返程',s.input?.returnAt?' · '+s.input.returnAt.slice(0,10):''),node('p',{},[tText,dText].join('  |  ')),t?.rail?leaveNote(t,s.input?.returnAt,st?(t.transferSeconds??0):0,'离开景区')||node('p',{class:'fineprint'},railNote(t)):null,rows.length?node('div',{class:'journey'},...rows):null);
 }
 let reactHinted=false;
 function react(i,kind){
@@ -850,7 +876,11 @@ async function openExample(){
   // Do not let a pending keystroke send a search or replace the recording after the switch.
   state.searchSeq.origin++;state.searchSeq.direct++;
   try{
+<<<<<<< HEAD
     const response=await fetch('/examples/xian.json?v=0.9.2');
+=======
+    const response=await fetch('/examples/xian.json?v=0.10.0');
+>>>>>>> daijx-ai/trains
     if(!response.ok)throw new Error('example unavailable');
     const s=await response.json();
     if(load!==exampleLoad)return null;

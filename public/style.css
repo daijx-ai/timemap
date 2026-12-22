@@ -440,3 +440,4 @@ details.direct[open] #direct-results{min-height:min(60dvh,360px)}
 @media (orientation:landscape) and (max-height:500px){
   #map-empty.map-prompt .empty-mark{display:none}
 }
+.trains{list-style:none;margin:4px 0 8px;padding:0;font-size:12px}.trains li{display:grid;grid-template-columns:minmax(84px,auto) 1fr 1fr auto;gap:8px;padding:5px 0;border-top:1px solid #e8ecf1;font-variant-numeric:tabular-nums}.trains li:first-child{border-top:0}
