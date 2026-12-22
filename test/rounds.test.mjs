@@ -60,7 +60,7 @@ test('plan drops places beyond what high-speed rail could reach in the chosen ho
 test('when too few places are within reach, the planner asks once more for nearer ones',async()=>{
   const seen=[];const llm={async chat(messages){seen.push(messages[0].content);return seen.length===1?{candidates:[{spot:'西湖',city:'杭州'}]}:{candidates:[{spot:'灵山大佛',city:'无锡'},{spot:'乌镇西栅',city:'嘉兴'}]};}};
   const r=await planSpots({amap:fakeAmap(),llm,origin:shanghai,prefs:{...prefs,hours:2},round:{},now:'2099-09-23T10:00'});
-  assert.equal(seen.length,2);assert.match(seen[1],/上一次的推荐有些太远/);assert.match(seen[1],/220 公里以内/);
+  assert.equal(seen.length,2);assert.match(seen[1],/上一次的推荐有些太远/);assert.match(seen[1],/只推荐直线 110 公里以内/);
   assert.deepEqual(r.spots.map(x=>x.spot.name).sort(),['乌镇西栅','灵山大佛','西湖'].sort(),'first answer kept, second answer adds nearer places');
 });
 
@@ -214,7 +214,7 @@ test('food rejects any 古镇 or 古村 name unless 古镇水乡 is also chosen'
 // Live 2026-12-10: dropping the leading city turned 乐山大佛, 开封城墙 and 唐山南湖旅游景区 into 大佛, 城墙 and 南湖.
 // Only the scenic suffix goes; the AI's own short name (同里古镇, 西湖) is used when AMap's name contains it.
 test('display names drop only scenic suffixes and keep a leading city name',()=>{
- for(const [name,city,want] of [['乐山大佛','乐山市','乐山大佛'],['开封城墙','开封市','开封城墙'],['洛阳古墓博物馆','洛阳市','洛阳古墓博物馆'],['唐山南湖旅游景区','唐山市','唐山南湖'],['黄山风景区','黄山市','黄山'],
+ for(const [name,city,want] of [['乐山大佛','乐山市','乐山大佛'],['开封城墙','开封市','开封城墙'],['洛阳古墓博物馆','洛阳市','洛阳古墓博物馆'],['唐山南湖旅游景区','唐山市','唐山南湖'],['黄山风景区','黄山市','黄山'],['庐山国家级旅游风景区','九江市','庐山'],['仙岛湖生态旅游风景区','黄石市','仙岛湖'],
   ['丽江古城','丽江市','丽江古城'],['大同古城','大同市','大同古城'],['西安城墙','西安市','西安城墙'],['天津之眼','天津市','天津之眼'],['苏州博物馆','苏州市','苏州博物馆'],['南京博物院','南京市','南京博物院'],['嘉峪关关城','嘉峪关市','嘉峪关关城'],
   ['苏州同里古镇旅游区','苏州市','苏州同里古镇'],['杭州西湖风景名胜区','杭州市','杭州西湖'],['舟山普陀山风景区','舟山市','舟山普陀山'],['灵山胜境','无锡市','灵山胜境'],['少林景区','郑州市','少林景区'],['法门文化景区','宝鸡市','法门文化景区'],['青秀山景区','南宁市','青秀山'],['景区','无锡市','景区']])assert.equal(displayName(name,city),want,name);
 });
@@ -280,6 +280,23 @@ test('one place is not recommended twice in a round',async()=>{
  const temples=[hz('少林寺','112.941373,34.507029',{typecode:'110205',tags:[]}),hz('少林景区','112.949076,34.486349',{typecode:'110202',tags:[]})];
  const r4=await planSpots(planArgs(categoryAmap(temples),fakeLlm({candidates:temples.map(p=>({spot:p.name,city:'杭州',style:'classic'}))}),{origin:{name:'洛阳',location:'112.45,34.62',citycode:'0379',adcode:'410300'},prefs:{...prefs,styles:['classic']}}));
  assert.deepEqual(r4.spots.map(x=>x.spot.amapName),['少林寺']);
+});
+// Live 2026-12-22, 3 hours: 武汉 got six places 153–207 km away for 名山看海 and none was in time; 西安 got 龙门石窟, 麦积山,
+// 壶口瀑布 and 武当山 together, although the prompt allows two far ones.
+test('at most two far places in a round; the nearest city fills the free slot',async()=>{
+ const at=(name,km,n)=>row(name,{cityname:'城'+n,citycode:'05'+n,adcode:'32010'+n,location:(121.4737+km/95.2).toFixed(6)+',31.2304'});
+ const far=[at('甲寺',300,1),at('乙寺',290,2),at('丙寺',280,3),at('丁寺',270,4)],close=[at('戊寺',60,5),at('己寺',70,6),at('庚寺',80,7)];
+ const amap=categoryAmap([...far,...close]);
+ amap.cityByName=async city=>{const p=[...far,...close].find(p=>p.cityname===city);return p?{name:city,location:p.location,citycode:p.citycode,adcode:p.adcode}:null;};
+ const ask=rows=>planSpots(planArgs(amap,fakeLlm({candidates:rows.map(p=>({spot:p.name,city:p.cityname,style:'temple'}))}),{prefs:{...prefs,hours:3,styles:['temple']}}));
+ const r=await ask([...far,...close.slice(0,2)]);
+ const names=r.spots.map(x=>x.spot.name);
+ assert.equal(names.filter(n=>far.some(p=>p.name===n)).length,2,names.join());
+ assert.ok(['戊寺','己寺'].every(n=>names.includes(n)));
+ assert.equal(r.checked.proposed,r.checked.kept-r.checked.filled+r.checked.dropped.length);
+ assert.match(r.checked.dropped.find(d=>d.name==='丙寺').reason,/较远的已有 2 个/);
+ // With nothing near, a round still reaches four places rather than two.
+ assert.ok((await ask(far)).spots.length>=4);
 });
 // Live 广州: 罗浮山 had the 5A badge and the AI text “4A级国家风景名胜区”.
 test('the AI highlight never states an A level; world heritage stays',async()=>{
