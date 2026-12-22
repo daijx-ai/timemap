@@ -20,7 +20,10 @@ const ui=()=>p.evaluate(()=>{
 });
 const say=async(text,ms=0)=>{await ui();log.push([((Date.now()-t0)/1000).toFixed(1),text]);await p.evaluate(t=>{const c=document.querySelector('#cap');c.textContent=t;c.style.opacity=t?1:0;},text);await sleep(ms);};
 const show=(sel,block='center')=>p.evaluate(([s,b])=>document.querySelector(s)?.scrollIntoView({block:b,behavior:'smooth'}),[sel,block]).then(()=>sleep(1100));
-const go=async loc=>{const box=await loc.boundingBox();if(!box)throw new Error('not visible');await p.mouse.move(box.x+box.width/2,box.y+box.height/2,{steps:28});await sleep(350);};
+// The pointer must land on the thing itself: scroll it into the clear first when it is off screen or covered (a click below the fold hits nothing).
+const clear=loc=>loc.evaluate(e=>{const r=e.getBoundingClientRect(),h=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return !!h&&(e.contains(h)||h.contains(e));});
+const go=async loc=>{if(!await clear(loc)){await loc.evaluate(e=>e.scrollIntoView({block:'center',behavior:'smooth'}));await sleep(1200);if(!await clear(loc))throw new Error('点不到：'+await loc.textContent());}
+  const box=await loc.boundingBox();if(!box)throw new Error('not visible');await p.mouse.move(box.x+box.width/2,box.y+box.height/2,{steps:28});await sleep(350);};
 const click=async loc=>{if(typeof loc==='string')loc=p.locator(loc).first();await go(loc);await p.mouse.down();await sleep(90);await p.mouse.up();await sleep(500);};
 const card=n=>`#results [data-key="${n}"]`;
 const card0=html=>p.evaluate(h=>{const dot=document.querySelector('#dot');if(dot)dot.style.left='-60px';const d=document.createElement('div');d.id='card0';d.style.cssText='position:fixed;inset:0;z-index:2147483000;background:#fff;display:flex;align-items:center;justify-content:center;gap:70px;color:#111;font-family:"Noto Sans CJK SC",sans-serif;opacity:0;transition:opacity .5s';d.innerHTML=h;document.body.append(d);requestAnimationFrame(()=>requestAnimationFrame(()=>{d.style.opacity=1;}));},html);
