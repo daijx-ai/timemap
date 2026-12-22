@@ -11,7 +11,7 @@ function page({hash='#xian',response,wait}={}){
   const $=s=>{if(!elements.has(s))elements.set(s,{textContent:'',classList:{add(){}},addEventListener(){}});return elements.get(s);};
   const ctx=vm.createContext({location,$,Array,Error,Promise,
     window:{addEventListener:(n,f)=>{events[n]=f;}},history:{replaceState:()=>{location.hash='';}},
-    fetch:async p=>{calls.push(p);assert.equal(p,'/examples/xian.json?v=0.8.6');if(wait)await wait;return response||{ok:true,json:async()=>structuredClone(example)};},
+    fetch:async p=>{calls.push(p);assert.equal(p,'/examples/xian.json?v=0.9.0');if(wait)await wait;return response||{ok:true,json:async()=>structuredClone(example)};},
     normalizeSession:s=>s,openSession:s=>{opened=s;},feedback:m=>{note=m;},hasResults:()=>!!opened,hideResults:()=>{hidden++;},
     connectionStatus(){},refreshSaved(){},updateAskOrigin(){},prefsChanged(){},
     startMap:()=>calls.push('map'),api:p=>{calls.push(p);return Promise.resolve();},
@@ -23,7 +23,7 @@ function page({hash='#xian',response,wait}={}){
 }
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
 test('shared entry only loads the recording; normal home keeps its map and service status',async()=>{
-  const p=page();p.boot();await settle();assert.deepEqual(p.calls,['/examples/xian.json?v=0.8.6']);
+  const p=page();p.boot();await settle();assert.deepEqual(p.calls,['/examples/xian.json?v=0.9.0']);
   assert.equal(p.opened.origin.name,'西安钟楼');assert.equal(p.$('#retry-map').textContent,'加载地图');
   const home=page({hash:''});home.boot();await settle();assert.deepEqual(home.calls,['map','/api/status']);assert.equal(home.opened,null);
 });
@@ -34,12 +34,12 @@ test('reload and unknown hashes do not silently restore an old saved trip',async
 test('HTTP errors and malformed recordings leave a usable home and a retry message',async()=>{
   for(const response of [{ok:false,json:async()=>example},{ok:true,json:async()=>({error:'unavailable'})},{ok:true,json:async()=>({...example,rounds:[{spots:[]}]})}]){
     const p=page({response});p.boot();await settle();assert.equal(p.opened,null);assert.equal(p.location.hash,'');assert.equal(p.hidden,1);assert.match(p.note,/再点“看这次实测”重试/);
-    assert.deepEqual(p.calls,['/examples/xian.json?v=0.8.6']);
+    assert.deepEqual(p.calls,['/examples/xian.json?v=0.9.0']);
   }
 });
 test('back before recording finishes cannot open a stale result or load the map',async()=>{
   let release;const p=page({wait:new Promise(r=>{release=r;})});p.boot();p.location.hash='';await p.events.hashchange();release();await settle();
-  assert.equal(p.opened,null);assert.equal(p.location.hash,'');assert.equal(p.hidden,1);assert.deepEqual(p.calls,['/examples/xian.json?v=0.8.6']);
+  assert.equal(p.opened,null);assert.equal(p.location.hash,'');assert.equal(p.hidden,1);assert.deepEqual(p.calls,['/examples/xian.json?v=0.9.0']);
 });
 
 test('GitHub source is available in data notes, outside recommendations',()=>{
@@ -49,7 +49,11 @@ test('GitHub source is available in data notes, outside recommendations',()=>{
 });
 
 test('all six recorded details work without a return lookup, including the over-limit cards',async()=>{
-  const s=structuredClone(example),calls=[],ctx=vm.createContext({
+  const s=structuredClone(example),calls=[];
+  // The current record has every return; older ones do not, and must still open without a query.
+  assert.ok(s.rounds[0].spots.every(x=>x.back));
+  for(const x of s.rounds[0].spots.slice(3))delete x.back;
+  const ctx=vm.createContext({
     state:{session:s},lastRound:s=>s.rounds.at(-1),returnNode:()=> 'recorded',node:(tag,attrs,text)=>text,
     icon:()=>null,pick:()=>({mode:'drive'}),api:path=>{calls.push(path);throw Error('unexpected request');},
   });
@@ -76,5 +80,5 @@ test('opening the example cancels pending origin and destination searches',async
   await p.events.hashchange();
   for(const run of timers)await run();
   assert.equal(timers.length,2);
-  assert.deepEqual(p.calls,['/examples/xian.json?v=0.8.6']);
+  assert.deepEqual(p.calls,['/examples/xian.json?v=0.9.0']);
 });
