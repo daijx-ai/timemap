@@ -13,14 +13,16 @@ for(const size of SIZES.filter(s=>['phone-se1','android-s','iphone14','phone-lan
   try{
     await mockApi(page,'s6');const asked=[];
     await page.route('**/api/trains',r=>{const q=r.request().postDataJSON();asked.push(q);return mode==='off'?r.fulfill({status:502,json:{error:{code:'TRAINS_UNAVAILABLE',message:'x'}}}):r.fulfill({json:{trains:day(q.from,q.to)}});});
-    await injectSession(page,session);await page.goto(base);await reopenSaved(page,'西安');
+    // off: a time that already counts most trains has no other line that names 12306.
+    const own=structuredClone(session);if(mode==='off')for(const x of own.rounds.flatMap(r=>r.spots))if(x.leg?.transit)x.leg.transit.typical=true;
+    await injectSession(page,own);await page.goto(base);await reopenSaved(page,'西安');
     const card=await openPlace(page,'龙门石窟');await page.waitForTimeout(500);
     if(asked.length)fail('还没展开就查了车次：'+JSON.stringify(asked));await card.locator('.how > summary').click();
     for(let i=0;i<150&&asked.length<2;i++)await page.waitForTimeout(100);
     await page.waitForFunction(n=>document.querySelectorAll('[data-key="龙门石窟"] .trains li').length===n&&!document.querySelector('[data-key="龙门石窟"] .trains-slot .waiting'),mode==='off'?0:10,{timeout:15000});
     if(asked.length!==2||asked[0].date!=='2026-12-26'||asked[1].date!=='2026-12-27')fail('去程和返程应各查一次：'+JSON.stringify(asked));
     const text=await card.locator('.how-body').innerText();
-    if(!/多数车会更久，班次请查 12306/.test(text))fail('没有提示去 12306 查：'+text.slice(0,80));
+    if(!(mode==='off'?/当天车次没有查到，班次请查 12306/:/多数车会更久，班次请查 12306/).test(text))fail('没有提示去 12306 查：'+text.slice(0,80));
     if(mode==='list'){
       if(!/当天赶得上 \d+ 趟，最早的 5 趟（二等座票价）/.test(text))fail('没有写赶得上几趟');
       const bad=await page.evaluate(()=>[...document.querySelectorAll('[data-key="龙门石窟"] .trains li')].flatMap(li=>{const b=li.closest('.how-body').getBoundingClientRect();
