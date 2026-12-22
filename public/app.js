@@ -1,7 +1,7 @@
-import {refreshRecordedTrip,catchable} from './timing.js?v=0.11.0';
-import {InteractiveMap} from './map.js?v=0.11.0';
-import {duration,about,partOf,fitsWithin,contrastOf,pickMode,isSlow,selectHero} from './format.js?v=0.11.0';
-import {examplesFor} from './examples.js?v=0.11.0';
+import {refreshRecordedTrip,catchable} from './timing.js?v=0.11.1';
+import {InteractiveMap} from './map.js?v=0.11.1';
+import {duration,about,partOf,fitsWithin,contrastOf,pickMode,isSlow,selectHero} from './format.js?v=0.11.1';
+import {examplesFor} from './examples.js?v=0.11.1';
 const $=s=>document.querySelector(s);
 // Portrait phones: the map sits above the list. Everywhere else the list is a column beside the map. Same test as style.css.
 const STACK_MQ='(max-width:760px) and (min-height:501px), (max-width:760px) and (orientation:portrait)';const isStack=()=>matchMedia(STACK_MQ).matches;
@@ -889,7 +889,7 @@ async function openExample(){
   // Do not let a pending keystroke send a search or replace the recording after the switch.
   state.searchSeq.origin++;state.searchSeq.direct++;
   try{
-    const response=await fetch('/examples/xian.json?v=0.11.0');
+    const response=await fetch('/examples/xian.json?v=0.11.1');
     if(!response.ok)throw new Error('example unavailable');
     const s=await response.json();
     if(load!==exampleLoad)return null;
