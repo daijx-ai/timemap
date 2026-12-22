@@ -26,12 +26,28 @@ export function loadScenario(name){
   return structuredClone(cache.get(file));
 }
 
+// This branch only: the page files of this checkout replace the live ones, so a fix is checked before release. GL=1 lets
+// AMap use the software WebGL of a CI machine, which it otherwise refuses; GL=0 is a browser without WebGL.
+const PUB=path.join(path.dirname(fileURLToPath(import.meta.url)),'../../public');
+export const LAUNCH=process.env.GL==='1'?{args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--ignore-gpu-blocklist']}:{};
+export async function prepare(context){
+  await context.route(u=>u.hostname==='timemap.daijx.com'&&!u.pathname.startsWith('/api/')&&!u.pathname.startsWith('/_'),route=>{
+    const f=path.join(PUB,decodeURIComponent(new URL(route.request().url()).pathname).replace(/\/$/,'/index.html'));
+    return fs.existsSync(f)?route.fulfill({path:f}):route.continue();
+  });
+  if(process.env.GL==='1')await context.addInitScript(()=>{
+    const get=HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext=function(type,o){return get.call(this,type,/webgl/.test(type)?{...o,failIfMajorPerformanceCaveat:false}:o);};
+    for(const C of [self.WebGLRenderingContext,self.WebGL2RenderingContext]){if(!C)continue;const par=C.prototype.getParameter;C.prototype.getParameter=function(p){return p===37446?'ANGLE (Apple, Apple M2, OpenGL 4.1)':p===37445?'Google Inc. (Apple)':par.call(this,p);};}
+  });
+}
+
 // launch(size): a fresh context at that window size. Pass {browser} to reuse one browser across sizes.
 export async function launch(size,{browser,deviceScaleFactor=1}={}){
   const own=!browser,exe=process.env.CHROME_PATH;
-  browser??=await chromium.launch(exe?{executablePath:exe}:{});
+  browser??=await chromium.launch(LAUNCH);
   const context=await browser.newContext({viewport:{width:size.w,height:size.h},isMobile:!!size.touch&&size.w<1024,hasTouch:!!size.touch,deviceScaleFactor});
-  const page=await context.newPage();const errors=[];
+  await prepare(context);const page=await context.newPage();const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   return {browser,context,page,errors,async close(){await context.close();if(own)await browser.close();}};
 }

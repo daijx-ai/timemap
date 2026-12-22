@@ -1,30 +1,33 @@
-# Layout and interaction checks on every window size, against the live site. API answers are recorded; only the map is real.
+# Layout and interaction checks on every window size: this checkout's page files over the live site. API answers are
+# recorded; only the map is real.
 name: ui
 on:
-  workflow_dispatch:
   push:
     branches: [daijx-ai/ui-check]
 jobs:
   ui:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {name: layout-phone, run: "matrix.mjs $URL --jobs=1 --sizes=phone-se1,android-s,android-tall,iphone8,iphone14,iphone14-safari,android-l,iphone-plus,iphone-max"}
-          - {name: layout-land, run: "matrix.mjs $URL --jobs=1 --sizes=phone-land-se,phone-land-s,phone-land,phone-land-max,ipad-mini-p,ipad-p,ipad-air-p,ipad-pro11-p,ipad-l"}
-          - {name: layout-desktop, run: "matrix.mjs $URL --jobs=1 --sizes=ipad-air-l,ipad-pro-p,edge-760,edge-761,narrow-900,laptop-1280,laptop-1366,mac-1440,fhd-1920,qhd-2560"}
-          - {name: labels, run: "labels.mjs $URL"}
-          - {name: sticky, run: "sticky.mjs $URL"}
-          - {name: flows, run: "flows.mjs $URL --jobs 2 --flow example,rows,reframe --size phone-se1,iphone14,phone-land,ipad-p,edge-761,laptop-1280,mac-1440"}
+        gl: ["1", "0"]
+        part:
+          - "matrix.mjs $URL --jobs=1 --sizes=phone-se1,android-s,android-tall,iphone8,iphone14"
+          - "matrix.mjs $URL --jobs=1 --sizes=iphone14-safari,android-l,iphone-plus,iphone-max,ipad-mini-p"
+          - "matrix.mjs $URL --jobs=1 --sizes=phone-land-se,phone-land-s,phone-land,phone-land-max,ipad-p,ipad-air-p"
+          - "matrix.mjs $URL --jobs=1 --sizes=ipad-pro11-p,ipad-l,ipad-air-l,ipad-pro-p,edge-760,edge-761"
+          - "matrix.mjs $URL --jobs=1 --sizes=narrow-900,laptop-1280,laptop-1366,mac-1440,fhd-1920,qhd-2560"
+          - "labels.mjs $URL"
+          - "sticky.mjs $URL"
+          - "flows.mjs $URL --jobs 2 --flow example,rows,reframe --size phone-se1,iphone14,phone-land,ipad-p,edge-761,laptop-1280,mac-1440"
     env:
       URL: https://timemap.daijx.com
+      GL: ${{ matrix.gl }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: sudo apt-get install -y -q fonts-noto-cjk && npm i --no-save playwright && npx playwright install --with-deps chromium
-      # Without this the runner has no WebGL and AMap falls back to its old whole-level zoom, unlike any current browser.
-      - run: sed -i "s/chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})/chromium.launch({args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--ignore-gpu-blocklist']})/" test/e2e/*.mjs && grep -c unsafe-swiftshader test/e2e/matrix.mjs
-      - run: node test/e2e/${{ matrix.run }}
+      - run: node test/e2e/${{ matrix.part }}

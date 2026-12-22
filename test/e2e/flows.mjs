@@ -4,7 +4,7 @@
 // "map failed" notice, which on some layouts sits over buttons, so use it only for quick logic runs).
 //   node test/e2e/flows.mjs [baseUrl] [--size iphone14,mac-1440] [--flow main,limit,reopen,direct,midway,busyclose,rows,slowrail,slowroute,waiting,reframe,example,empty,finishguard,relaxwait,origin,hours,progress,labels] [--no-map] [--jobs 3]
 // Exit code 1 when any check fails; each failure names the size, the flow, the check and what was seen.
-import {SIZES,COMPACT_MQ,launch,mockApi,injectSession,loadScenario} from './harness.mjs';
+import {SIZES,COMPACT_MQ,launch,mockApi,injectSession,loadScenario,LAUNCH} from './harness.mjs';
 import {chromium} from 'playwright';
 
 const args=process.argv.slice(2),opt=k=>{const i=args.indexOf(k);return i>=0?args[i+1]:null;};
@@ -670,7 +670,7 @@ const FLOWS={
 };
 
 const flows=opt('--flow')?opt('--flow').split(','):Object.keys(FLOWS);
-shared=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{});
+shared=await chromium.launch(LAUNCH);
 const queue=sizes.flatMap(size=>flows.map(f=>({size,f})));
 await Promise.all(Array.from({length:Math.max(1,jobs)},async()=>{for(let t;(t=queue.shift());){
   try{await FLOWS[t.f](t.size);}catch(e){check(t.size,t.f,'流程跑完',false,String(e.message||e).split('\n').filter(l=>/Timeout|waiting for|intercepts|Error|expected/i.test(l)).slice(0,3).join(' ⏎ ').replace(/\s+/g,' '));}

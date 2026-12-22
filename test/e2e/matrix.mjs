@@ -3,7 +3,7 @@
 // Every failure prints size, state, check, measured value and the elements involved; exit code 1 if any.
 import fs from 'node:fs';
 import {chromium} from 'playwright';
-import {SIZES,COMPACT_MQ,launch,mockApi,injectSession,waitForMap} from './harness.mjs';
+import {SIZES,COMPACT_MQ,launch,mockApi,injectSession,waitForMap,LAUNCH} from './harness.mjs';
 
 const args=process.argv.slice(2),opt=k=>args.find(a=>a.startsWith(`--${k}=`))?.split('=').slice(1).join('=');
 const base=(args.find(a=>!a.startsWith('--'))||'http://127.0.0.1:4317').replace(/\/$/,'')+'/';
@@ -194,7 +194,7 @@ async function runSize(size,browser){
   await close();return row;
 }
 
-const browser=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{});
+const browser=await chromium.launch(LAUNCH);
 const rows=[];let next=0;
 await Promise.all(Array.from({length:Math.min(jobs,sizes.length)},async()=>{while(next<sizes.length){const s=sizes[next++];const row=await runSize(s,browser);rows.push(row);
   const st=row.states,brief=k=>st[k]?`${k}:${st[k].layout}${st[k].mapMode?'/map':''} 卡${st[k].fullCards}/${st[k].cards.length} 表${st[k].resultsVisibleHeight} 图${st[k].mapVisibleFraction??'-'}% z${st[k].zoom} 点${st[k].pins.filter(p=>p.inMap&&p.hit).length}/${st[k].pins.length}`:'';
