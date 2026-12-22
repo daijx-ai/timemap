@@ -10,7 +10,8 @@
   "ratelimits": [
     { "name": "LOOKUP_RATE", "namespace_id": "4317", "simple": { "limit": 60, "period": 60 } },
     { "name": "LEG_RATE", "namespace_id": "4318", "simple": { "limit": 60, "period": 60 } },
-    { "name": "AI_RATE", "namespace_id": "4319", "simple": { "limit": 8, "period": 60 } }
+    { "name": "AI_RATE", "namespace_id": "4319", "simple": { "limit": 8, "period": 60 } },
+    { "name": "TRAIN_RATE", "namespace_id": "4320", "simple": { "limit": 20, "period": 60 } }
   ],
   "kv_namespaces": [{ "binding": "USAGE", "id": "bd3fb155371b4a8b9a29ae16e2c0b763" }],
   "routes": [{ "pattern": "timemap.daijx.com", "custom_domain": true }],

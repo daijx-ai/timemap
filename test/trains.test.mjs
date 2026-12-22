@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Trains,parseTrains} from '../lib/trains.mjs';
+import {createHandler} from '../lib/app.mjs';
+import {catchable} from '../public/timing.js';
+// Invented trains only: VariFlight's terms do not allow publishing its data (see lib/trains.mjs).
+const now=()=>Date.parse('2026-12-22T12:00:00+08:00');
+const T=(name,depart,arrive,from='甲北',to='乙东')=>({name,from,to,depart,arrive,minutes:60,price:100});
+const leg={name:'G1',from:'甲北站',to:'乙东站'};
+
+test('only trains between the two timed stations that can still be reached are listed, earliest first',()=>{
+  const all=[T('G9','18:10','19:10'),T('G5','09:01','10:01'),T('G3','09:00','10:00'),T('K7','09:30','12:00'),T('G4','09:20','10:20','甲西'),T('G6','09:40','10:40','甲北','乙')];
+  const r=catchable(all,leg,541);
+  assert.deepEqual(r.shown.map(t=>t.name),['G5','G9']);assert.equal(r.count,2);assert.equal(r.last.name,'G9');
+  assert.deepEqual(catchable(all,leg,541,1).shown.map(t=>t.name),['G5']);assert.equal(catchable(all,leg,541,1).count,2);
+  assert.deepEqual(catchable(all,leg,1100),{shown:[],count:0,last:all[0],typical:60});
+  assert.equal(catchable([...all,{...T('G2','06:00','08:00'),minutes:90},{...T('G8','07:00','09:00'),minutes:95},{...T('G0','07:30','09:00'),minutes:80}],leg,541).typical,80);
+  assert.deepEqual(catchable(all,{...leg,name:'K1'},560).shown.map(t=>t.name),['K7','G9'],'a slow train as the example allows every kind');
+  assert.deepEqual(catchable([],leg,0),{shown:[],count:0,last:null,typical:null});
+});
+test('a train search needs two station names and a day on sale; nothing else reaches the paid service',()=>{
+  const t=new Trains({getKey:()=>'k',now});
+  assert.deepEqual(t.query({from:'甲北站',to:'乙东',date:'2026-12-22'}),{from:'甲北',to:'乙东',date:'2026-12-22'});
+  assert.equal(t.query({from:'甲北',to:'乙东',date:'2027-01-05'}).date,'2027-01-05');
+  for(const bad of [{},{from:'甲北',to:'x"; drop',date:'2026-12-22'},{from:'甲北',to:'乙东',date:'明天'}])assert.throws(()=>t.query(bad),{code:'BAD_INPUT'});
+  for(const date of ['2026-12-21','2027-01-06'])assert.throws(()=>t.query({from:'甲北',to:'乙东',date}),{code:'NO_TRAINS'});
+});
+test('/api/trains checks the question before the per-minute limit and reports a missing key',async()=>{
+  const limited=[],make=trains=>createHandler({readConfig:()=>({}),origins:['http://localhost'],provider:{},mcp:{},llm:{},trains,limit:async k=>{limited.push(k);}});
+  const ask=(h,data)=>h(new Request('http://localhost/api/trains',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}));
+  const ok=make({query:q=>q,find:async()=>[T('G1','08:00','09:00')]});
+  assert.equal((await (await ask(ok,{from:'甲北'})).json()).trains[0].name,'G1');assert.deepEqual(limited,['trains']);
+  const none=make(new Trains({getKey:()=>'',now}));
+  assert.equal((await ask(none,{})).status,400);assert.equal(limited.length,1);
+  assert.equal((await ask(none,{from:'甲北',to:'乙东',date:'2026-12-23'})).status,503);
+});
+
+const raw=(...rows)=>({code:200,data:{code:0,msg:'ok',data:rows}});
+const row=(extra={})=>({trainNumber:'G1',fromStation:'甲北',toStation:'乙东',fromTime:'09:01',toTime:'10:09',useTime:68,seatLists:[{seatName:'商务座',seatPrice:300,ticketLeft:1},{seatName:'无座',seatPrice:76},{seatName:'二等座',seatPrice:76}],...extra});
+test('a train keeps its times and the second-class or hard-seat fare; an incomplete row is left out',()=>{
+  assert.deepEqual(parseTrains(raw(row())),[{name:'G1',from:'甲北',to:'乙东',depart:'09:01',arrive:'10:09',minutes:68,seat:'二等座',price:76}]);
+  assert.equal(parseTrains(raw(row({trainNumber:'K1',seatLists:[{seatName:'硬卧',seatPrice:90},{seatName:'硬座',seatPrice:40}]})))[0].price,40);
+  assert.equal(parseTrains(raw(row({seatLists:[]})))[0].price,null);
+  assert.deepEqual(parseTrains(raw(row({useTime:null}),row({fromTime:'--:--'}))),[]);
+  assert.deepEqual(parseTrains({code:200,data:{error_code:3,error:'x'}}),[]);
+});
+test('the same stations and day are paid for once; the day has a ceiling; a failure stores nothing and hides the key',async()=>{
+  const kv=new Map(),store={get:async k=>kv.get(k)??null,put:(k,v)=>{kv.set(k,v);}};let calls=0,answer=()=>Response.json(raw(row()));
+  const make=()=>new Trains({getKey:()=>'secret-key',now,store,fetcher:async(url,opt)=>{calls++;assert.equal(opt.headers['X-VARIFLIGHT-KEY'],'secret-key');assert.deepEqual(JSON.parse(opt.body),{endpoint:'trainStanTicket',params:{from:'甲北',to:'乙东',date:'2026-12-26'}});return answer();}});
+  const q={from:'甲北',to:'乙东',date:'2026-12-26'};
+  await make().find(q);assert.equal((await make().find(q))[0].name,'G1');assert.equal(calls,1,'a new server instance reads the stored list');
+  kv.delete('trains|甲北|乙东|2026-12-26');answer=()=>new Response('no balance secret-key',{status:403});
+  await assert.rejects(()=>make().find(q),e=>e.code==='TRAINS_UNAVAILABLE'&&!e.message.includes('secret'));assert.equal(kv.has('trains|甲北|乙东|2026-12-26'),false);
+  kv.set('trains-used|2026-12-22',60);await assert.rejects(()=>make().find(q),{code:'TRAINS_LIMIT'});assert.equal(calls,2);
+});

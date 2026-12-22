@@ -10,18 +10,18 @@ const root=path.dirname(fileURLToPath(import.meta.url));
 export function readEnvFile(file,fallback=process.env) {
   let content='';try{content=fs.readFileSync(file,'utf8');}catch(e){if(e.code!=='ENOENT')throw e;}
   const value=name=>content.match(new RegExp('^'+name+'\\s*=\\s*["\']?([A-Za-z0-9_.-]+)["\']?\\s*$','m'))?.[1]||fallback[name]||'';
-  return {webKey:value('AMAP_WEB_SERVICE_KEY'),jsKey:value('AMAP_JS_KEY'),securityCode:value('AMAP_JS_SECURITY_CODE'),deepseekKey:value('DEEPSEEK_API_KEY'),deepseekModel:value('DEEPSEEK_MODEL')};
+  return {webKey:value('AMAP_WEB_SERVICE_KEY'),jsKey:value('AMAP_JS_KEY'),securityCode:value('AMAP_JS_SECURITY_CODE'),deepseekKey:value('DEEPSEEK_API_KEY'),deepseekModel:value('DEEPSEEK_MODEL'),trainKey:value('VARIFLIGHT_API_KEY')};
 }
-export function createApp({baseDir=root,provider,mcp,llm,env=process.env}={}) {
+export function createApp({baseDir=root,provider,mcp,llm,trains,env=process.env}={}) {
   const files={'/':'index.html','/app.js':'app.js','/map.js':'map.js','/format.js':'format.js','/timing.js':'timing.js','/examples.js':'examples.js','/style.css':'style.css','/favicon.svg':'favicon.svg','/icons.svg':'icons.svg','/icons-LICENSE.txt':'icons-LICENSE.txt','/examples/xian.json':'examples/xian.json'};
   const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.txt':'text/plain','.json':'application/json'};
   // Like worker.mjs: a fresh handler (and AMap request queue) per request, only cached data is shared, so local
   // timings and AMap call rates match production.
-  const shared={cache:new Map(),mcpCache:new Map(),cityStore:{}};
+  const shared={cache:new Map(),mcpCache:new Map(),trainCache:new Map(),cityStore:{}};
   const server=http.createServer(async(req,res)=>{
     const port=server.address()?.port;
     for(const [k,v]of Object.entries(securityHeaders))res.setHeader(k,v);
-    const handle=createHandler({readConfig:()=>readEnvFile(path.join(baseDir,'.env'),env),origins:[`http://localhost:${port}`,`http://127.0.0.1:${port}`],provider,mcp,llm,shared});
+    const handle=createHandler({readConfig:()=>readEnvFile(path.join(baseDir,'.env'),env),origins:[`http://localhost:${port}`,`http://127.0.0.1:${port}`],provider,mcp,llm,trains,shared});
     try {
       const host=req.headers.host||'';
       // The console accepts the loopback IP whitelist, but rejects localhost.
