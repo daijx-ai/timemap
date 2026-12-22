@@ -239,6 +239,20 @@ export class InteractiveMap {
       // Every point in view matters more than a whole label: on 568×320 the wider padding pushed 清西陵 under the panel.
       if(this.outside(frame,pad)){this.map.setFitView(frame,true,avoid,maxZoom);break;}
     }
+    // Without WebGL (remote desktops, old devices) the SDK draws whole zoom levels only, but centres the view for the
+    // level in between: 出发 landed under the bottom sheet at 7 of 9 phone sizes. Centre by hand; if that is not enough,
+    // one level further out.
+    if(this.outside(frame,pad)){
+      this.centre(frame,pad);
+      if(this.outside(frame,pad)){this.map.setZoom(Math.max(3,Math.ceil(this.map.getZoom())-1),true);this.centre(frame,pad);}
+    }
+  }
+  centre(markers,pad) {
+    const w=this.container.clientWidth,h=this.container.clientHeight;
+    const at=markers.map(m=>{const px=this.map.lngLatToContainer(m.getPosition());return [px.getX?px.getX():px.x,px.getY?px.getY():px.y];});
+    const middle=i=>(Math.min(...at.map(p=>p[i]))+Math.max(...at.map(p=>p[i])))/2;
+    const dx=(pad.left+w-pad.right)/2-middle(0),dy=(pad.top+h-pad.bottom)/2-middle(1);
+    this.map.setCenter(this.map.containerToLngLat([w/2-dx,h/2-dy]),true);
   }
   outside(markers,pad) {
     const w=this.container.clientWidth,h=this.container.clientHeight;

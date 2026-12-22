@@ -179,10 +179,23 @@ test('prompt carries measured feedback and budget, and removes contrast priority
  await planSpots(planArgs(fakeAmap(),llm,{prefs:{...prefs,mode:'rail'},round:{number:2,liked:[{name:'杨柳青古镇',city:'天津',straightKm:101,minutes:148}],rejected:['正定古城'],lastRound:[{name:'旧景点',straightKm:100,minutes:100,fits:true}]}}));
  const prompt=llm.seen[0][0].content;assert.match(prompt,/杨柳青古镇（天津，101km，单程约 2小时28分）/);assert.match(prompt,/含周边 5 公里内景点/);assert.match(prompt,/自驾车程 ≤180 分钟/);assert.doesNotMatch(prompt,/出发准备/);assert.match(prompt,/车次本身 ≤90 分钟/);assert.match(prompt,/station 必须是火车站名/);assert.doesNotMatch(prompt,/优先“直线距离看着远/);
 });
-test('weather calls stagger by 350 ms and retain failed items without losing the summary',async()=>{
- const starts=[];const places=[0,1,2].map(i=>({name:'寺'+i,city:'城'+i,oneWayMinutes:100+i,oneWayText:'1小时40分',fits:true}));
- const r=await finishSpots(finishArgs({places,mcp:{async weather(city){starts.push(performance.now());if(city==='城1')throw Error('closed failure');return {days:[{date:'2027-01-02',day:'晴',night:'晴'}]};}}}));
- assert.equal(starts.length,3);assert.ok(starts[1]-starts[0]>=300);assert.ok(starts[2]-starts[1]>=300);assert.deepEqual(r.weather[1],{name:'寺1',days:[]});assert.match(r.summary,/寺0/);
+test('one failed forecast leaves the other places and the summary intact',async()=>{
+ const places=[0,1,2].map(i=>({name:'寺'+i,city:'城'+i,oneWayMinutes:100+i,oneWayText:'1小时40分',fits:true}));
+ const r=await finishSpots(finishArgs({places,mcp:{async weather(city){if(city==='城1')throw Error('closed failure');return {days:[{date:'2027-01-02',day:'晴',night:'晴'}]};}}}));
+ assert.deepEqual(r.weather[1],{name:'寺1',days:[]});assert.equal(r.weather[2].days.length,1);assert.match(r.summary,/寺0/);
+});
+// Live 2026-12-22: half the places of the 西安 example read "天气暂时查不到" although AMap had their forecasts.
+test('forecasts of all visitors share one line, and one refused for speed is asked again',async()=>{
+ const answer=(text,isError=false)=>new Response(JSON.stringify({result:{isError,content:[{type:'text',text}]}}));
+ const good='{"city":"蓝田县","forecasts":[{"date":"2026-12-26","dayweather":"晴"}]}',refusal='API 调用失败：CUQPS_HAS_EXCEEDED_THE_LIMIT';
+ const shared={},line=()=>new AmapMcp({getKey:()=>'fake',interval:20,now:()=>0,shared,fetcher:async()=>answer(good)});
+ await Promise.all([line().weather('a'),line().weather('b'),line().weather('c')]);assert.equal(shared.mcpSlot,40);
+ let calls=0;const mcp=new AmapMcp({getKey:()=>'fake',interval:1,fetcher:async()=>++calls<3?answer(refusal,true):answer(good)});
+ assert.equal((await mcp.weather('610122')).days.length,1);assert.equal(calls,3);
+ calls=0;const busy=new AmapMcp({getKey:()=>'fake',interval:1,fetcher:async()=>{calls++;return answer(refusal,true);}});
+ await assert.rejects(()=>busy.weather('610122'),{code:'MCP_ERROR'});assert.equal(calls,5);
+ calls=0;const spent=new AmapMcp({getKey:()=>'fake',interval:1,fetcher:async()=>{calls++;return answer('API 调用失败：USER_DAILY_QUERY_OVER_LIMIT',true);}});
+ await assert.rejects(()=>spent.weather('610122'),{code:'MCP_ERROR'});assert.equal(calls,1);
 });
 test('rating threshold exempts explicit rank and level metadata',async()=>{
  const amap=categoryAmap([row('省级古寺',{rating:4.3,rank:'省级'}),row('评级古寺',{rating:4.3,level:'4A'})]);

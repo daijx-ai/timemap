@@ -36,7 +36,8 @@ function page(t,{compact,map,els={},project=()=>({x:100,y:100})}){
   const view=new InteractiveMap({container:{clientWidth:map.width,clientHeight:map.height,addEventListener:()=>{},getBoundingClientRect:()=>rect}});
   const fits=[];
   view.ready=true;
-  view.map={getSize:()=>({width:map.width,height:map.height}),setFitView:(markers,immediately,padding,maxZoom)=>{assert.equal(immediately,true);fits.push({markers,padding,maxZoom});},lngLatToContainer:project};
+  view.map={getSize:()=>({width:map.width,height:map.height}),setFitView:(markers,immediately,padding,maxZoom)=>{assert.equal(immediately,true);fits.push({markers,padding,maxZoom});},lngLatToContainer:project,
+    getZoom:()=>7,setZoom:()=>{},setCenter:()=>{},containerToLngLat:p=>p};
   return {view,fits,classes};
 }
 const marker=name=>({name,getPosition:()=>name,setzIndex:()=>{}});
@@ -83,6 +84,22 @@ test('fit checks the result and fits again when a framed point is still outside 
   view.markers=[marker('o'),marker('a')];view.latest={points:[{origin:true},{}]};
   view.fit();
   assert.equal(fits.length,2);
+});
+
+// Cloud check 2026-12-22 (no WebGL): the SDK rounds the zoom level but keeps the centre meant for the exact one.
+test('whole-level zoom: a framed point left under the sheet is brought back into view, one level out if needed',t=>{
+  for(const spread of [60,200]){
+    const at={o:[0,0],a:[spread,spread/3]};let zoom=0,centre=[0,0];
+    const {view}=page(t,{compact:true,map:{left:0,top:64,width:390,height:780},els:{'#result-section':{rect:{left:0,top:334,width:390,height:510}}},
+      project:n=>({x:195+(at[n][0]-centre[0])*2**zoom,y:390+(at[n][1]-centre[1])*2**zoom})});
+    view.map.setFitView=()=>{zoom=1;centre=[spread/2,spread/6-100];};
+    view.map.getZoom=()=>zoom+7;view.map.setZoom=z=>{zoom=z-7;};view.map.setCenter=c=>{centre=c;};
+    view.map.containerToLngLat=([x,y])=>[centre[0]+(x-195)/2**zoom,centre[1]+(y-390)/2**zoom];
+    view.markers=[marker('o'),marker('a')];view.latest={points:[{origin:true},{}]};
+    view.fit();
+    for(const n of ['o','a']){const p=view.map.lngLatToContainer(n);assert.ok(p.x>=22&&p.x<=336&&p.y>=54&&p.y<=264,`${spread} ${n} ${p.x},${p.y}`);}
+    assert.equal(zoom,spread===60?1:0);
+  }
 });
 
 test('when every place is over the limit the view still frames them instead of one dot',t=>{
