@@ -17,6 +17,7 @@ for(const size of SIZES.filter(s=>['phone-se1','android-s','iphone14','phone-lan
     await page.locator('.saved-row',{hasText:'西安'}).first().getByRole('button',{name:'重新打开'}).click();
     const card=page.locator('#results [data-key="龙门石窟"]').first();await card.waitFor();await page.waitForTimeout(500);
     if(asked.length)fail('还没展开就查了车次：'+JSON.stringify(asked));await card.locator('.how > summary').click();
+    for(let i=0;i<150&&asked.length<2;i++)await page.waitForTimeout(100);
     await page.waitForFunction(n=>document.querySelectorAll('[data-key="龙门石窟"] .trains li').length===n&&!document.querySelector('[data-key="龙门石窟"] .trains-slot .origin-searching'),mode==='off'?0:10,{timeout:15000});
     if(asked.length!==2||asked[0].date!=='2026-12-26'||asked[1].date!=='2026-12-27')fail('去程和返程应各查一次：'+JSON.stringify(asked));
     const text=await card.locator('.how-body').innerText();
