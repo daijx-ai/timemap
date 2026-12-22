@@ -12,7 +12,7 @@ await b.addInitScript(gl);const p=b.pages()[0]||await b.newPage();p.setDefaultTi
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),t0=Date.now(),log=[];
 const ui=()=>p.evaluate(()=>{
   if(document.querySelector('#cap'))return;
-  const cap=document.createElement('div');cap.id='cap';cap.style.cssText='position:fixed;left:50%;bottom:26px;transform:translateX(-50%);width:max-content;max-width:1400px;white-space:nowrap;padding:12px 24px;background:#111;color:#fff;font:600 23px/1.5 "Noto Sans CJK SC",sans-serif;text-align:center;z-index:2147483646;pointer-events:none;opacity:0;transition:opacity .25s';
+  const cap=document.createElement('div');cap.id='cap';cap.style.cssText='position:fixed;left:50%;bottom:130px;transform:translateX(-50%);width:max-content;max-width:1400px;white-space:nowrap;padding:12px 24px;background:#111;color:#fff;font:600 23px/1.5 "Noto Sans CJK SC",sans-serif;text-align:center;z-index:2147483646;pointer-events:none;opacity:0;transition:opacity .25s';
   const dot=document.createElement('div');dot.id='dot';dot.style.cssText='position:fixed;left:-60px;top:-60px;width:26px;height:26px;margin:-13px;border-radius:50%;background:rgba(205,46,21,.35);border:3px solid #cd2e15;box-sizing:border-box;z-index:2147483647;pointer-events:none;transition:transform .15s';
   (document.querySelector('dialog[open]')||document.body).append(cap,dot);
   addEventListener('mousemove',e=>{dot.style.left=e.clientX+'px';dot.style.top=e.clientY+'px';},true);
@@ -68,11 +68,11 @@ await p.waitForFunction(s=>document.querySelectorAll(s+' .trains').length>0&&!do
 console.log('trains',rail,await p.$$eval(card(rail)+' .trains',x=>x.map(u=>u.children.length).join('+')));
 await top(card(rail)+' .how-title');await say('早上 8 点出门，算上去车站和进站，还赶得上哪几趟，几点到、多少钱。',7500);
 if(await p.locator(card(rail)+' .return-slot .trains').count()){await top(card(rail)+' .return-slot');await say('返程也一样。票价和余票，最后以 12306 为准。',5500);}
-await click('#map-fit');await sleep(900);
+await say('喜欢的、不想去的，点一下告诉它。',0);await click('#map-fit');await sleep(900);
 const names=await p.$$eval('#results .spot-card:not(.rejected)',x=>x.filter(c=>!c.closest('.over-group')).map(c=>c.dataset.key));
 if(names[1]){await open(names[1]);await click(p.locator(card(names[1])+' [data-act="like"]'));}
 if(names[2]){await open(names[2]);await click(p.locator(card(names[2])+' [data-act="reject"]'));}
-await say('喜欢的、不想去的，点一下告诉它。',3500);
+await sleep(1500);
 const next=p.locator('#next-round button',{hasText:'再近一点'}).first(),more=await next.count()?next:p.locator('#next-round .primary-chip');await more.scrollIntoViewIfNeeded();await sleep(600);await click(more);
 await say('再推一批时，会参考你的反馈，也不重复看过的地方。',0);await sleep(3000);
 await p.waitForFunction(()=>document.querySelector('#ask-log > p.done, #ask-log > p.warning, #ask-log > p.error'),null,{timeout:90000});await sleep(5500);
