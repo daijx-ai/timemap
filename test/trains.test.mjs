@@ -18,6 +18,8 @@ test('only trains between the two timed stations that can still be reached are l
   assert.deepEqual(catchable(all,leg,1100),{shown:[],count:0,last:all[0]});
   assert.deepEqual(typicalRide([...all,{...T('G2','06:00','08:00'),minutes:90},{...T('G8','07:00','09:00'),minutes:95},{...T('G0','07:30','09:00'),minutes:80}],leg),{minutes:80,count:6});
   assert.equal(typicalRide([],leg),null);
+  const paid=(name,depart,price,seat='二等座')=>({...T(name,depart,'12:00'),price,seat});
+  assert.deepEqual(typicalRide([paid('G2','06:00',62),paid('G4','07:00',93),paid('G6','08:00',93),paid('G8','09:00',300,'商务座')],leg),{minutes:60,count:4,seat:'二等座',price:93},'the fare most trains ask, of the same seat');
   assert.deepEqual(catchable(all,{...leg,name:'K1'},560).shown.map(t=>t.name),['K7','G9'],'a slow train as the example allows every kind');
   assert.deepEqual(catchable([],leg,0),{shown:[],count:0,last:null});
 });

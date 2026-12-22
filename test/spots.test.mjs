@@ -211,6 +211,10 @@ test('a rail trip counts the middle riding time of the day, and says so',async()
   assert.equal(r.drive.at,'2026-12-22T11:37:00.000Z','the drive is timed with the traffic of that moment');
   const none=await evaluateSpot(fake({routes:()=>[train('G1',40)]}),input,{...spot,location:'120.31,31.6'},{ride:async()=>null});
   assert.equal(none.transit.typical,false);assert.equal(none.transit.seconds,1800+40*60+900);
+  // The fare of that one train gives way to what most trains ask, in the total as well.
+  const paid=normalizeTransit({cost:{duration:4000,transit_fee:'66'},segments:[{railway:{trip:'G1',time:2400,spaces:[{code:'火车二等座',cost:'62'}],departure_stop:{name:'甲北',time:'0900'},arrival_stop:{name:'乙东',location:'120.3 31.6',time:'0940'}}}]},0);
+  const fare=await evaluateSpot(fake({routes:()=>[paid]}),input,{...spot,location:'120.31,31.6'},{ride:async()=>({minutes:55,count:30,seat:'二等座',price:93})});
+  assert.equal(fare.transit.fare,97);assert.deepEqual(fare.transit.routes[0].legs[0].seat,{name:'二等座',price:93});
   // Slowed down, the first train falls behind another station's: that one is checked too, and an unchecked third never wins.
   asked.length=0;const by={乙东:80,乙南:60};
   const two=await evaluateSpot(fake({routes:()=>[train('G1',40),train('G2',45,'乙南'),train('G3',50,'乙西')]}),input,{...spot,location:'120.31,31.6'},{ride:async q=>{asked.push(q.to);return {minutes:by[q.to],count:9};}});

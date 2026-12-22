@@ -119,7 +119,9 @@ export function catchable(all,leg,earliest,limit=5){
 }
 // The middle riding time of the day, in minutes. Checked 2026-12-22 on 25 station pairs: a train AMap names is timed to the
 // minute, but it is about the fastest of the day; the middle one takes 10 minutes more, at most 35 (上海南 → 杭州 66/101).
+// The fare follows the same rule: AMap's is that one train's (广州东 → 惠州北 62 yuan, most trains of the day 93).
 export function typicalRide(all,leg){
-  const minutes=sameTrains(all,leg).map(t=>t.minutes).sort((a,b)=>a-b);
-  return minutes.length?{minutes:minutes[minutes.length>>1],count:minutes.length}:null;
+  const same=sameTrains(all,leg),middle=v=>v.sort((a,b)=>a-b)[v.length>>1];if(!same.length)return null;
+  const seat=['二等座','硬座'].find(k=>same.some(t=>t.seat===k&&t.price>0)),prices=same.filter(t=>t.seat===seat&&t.price>0).map(t=>t.price);
+  return {minutes:middle(same.map(t=>t.minutes)),count:same.length,...(seat?{seat,price:middle(prices)}:{})};
 }
