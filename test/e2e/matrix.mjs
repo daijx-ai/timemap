@@ -29,7 +29,8 @@ function measure(stackMq){
   out.small=written.filter(e=>parseFloat(getComputedStyle(e).fontSize)<11).map(name);
   const rgb=s=>{const m=s.match(/rgba?\(([^)]+)\)/);if(!m)return null;const [r,g,b,a=1]=m[1].split(/[ ,/]+/).filter(Boolean).map(Number);return {r,g,b,a};};
   const lum=c=>[c.r,c.g,c.b].map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;}).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
-  const back=el=>{for(let p=el;p;p=p.parentElement){const b=rgb(getComputedStyle(p).backgroundColor);if(b?.a>=1)return b;}return {r:255,g:255,b:255};};
+  // A label stands beside its square, on the map, not on the square's own colour.
+  const back=el=>{if(el.closest('.pin-label'))return {r:240,g:240,b:238};for(let p=el;p;p=p.parentElement){const b=rgb(getComputedStyle(p).backgroundColor);if(b?.a>=1)return b;}return {r:255,g:255,b:255};};
   out.pale=written.filter(e=>!e.closest('.stale>#results,.stale>#next-round,:disabled')).map(e=>{const fg=rgb(getComputedStyle(e).color),a=lum(fg),b=lum(back(e)),k=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);return k<(parseFloat(getComputedStyle(e).fontSize)>=24?3:4.5)?`${name(e)} ${k.toFixed(2)}`:null;}).filter(Boolean);
   // Words inside the sentence share its line height; everything else that is pressed on a touch screen is 38px high.
   out.low=out.coarse?els.filter(e=>e.matches('button,a,summary,input:not(.word)')&&!e.matches('.word,.pin,.tick,.brand')&&e.getBoundingClientRect().height<37.5).map(e=>`${name(e)} ${Math.round(e.getBoundingClientRect().height)}px`):[];

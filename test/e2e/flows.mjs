@@ -192,7 +192,7 @@ const FLOWS={
     c('写总结时按钮也跟着变',await text(page,'#ask-send')==='正在写总结…',await text(page,'#ask-send'));
     await waitDone(page);await page.locator('.primary-chip').click();await sleep(500);
     c('推下一批时旧结果还在，但变淡',await page.locator('#result-section').evaluate(e=>e.classList.contains('stale'))&&(await list(page)).length>=6,'没有');
-    c('推下一批时进度又回到眼前',await page.locator('.ask-progress').evaluate(e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;}),'不在');
+    c('推下一批时进度又回到眼前',await page.waitForFunction(()=>{const r=document.querySelector('.ask-progress')?.getBoundingClientRect();return r&&r.top>=0&&r.bottom<=innerHeight;},null,{timeout:2500}).then(()=>true,()=>false),'不在');
     await page.waitForFunction(()=>/第 2 轮/.test(document.querySelector('#result-meta').textContent),null,{timeout:20000});
   },
   // List, map and ruler show the same place; the pressed line stays under the finger.
@@ -201,6 +201,8 @@ const FLOWS={
     await chooseCity(page);await setPref(page,'hours','5');await search(page);await waitDone(page);await sleep(900);
     const [a,b]=(await list(page)).filter(r=>!r.active).map(r=>r.key),row=k=>page.locator(`#results [data-key="${k}"] .spot-pick`);
     await row(b).scrollIntoViewIfNeeded();await row(a).click();await sleep(500);
+    // At the top of the list there is nothing to scroll back: bring the row up first.
+    await row(b).evaluate(e=>{const s=document.querySelector('#side');s.scrollTop+=e.getBoundingClientRect().top-s.getBoundingClientRect().top-40;});await sleep(100);
     const y=await row(b).evaluate(e=>e.getBoundingClientRect().top);await row(b).evaluate(e=>e.click());await sleep(500);const y2=await row(b).evaluate(e=>e.getBoundingClientRect().top);
     c('点下面一行时，上一行收起也不会让它跳走',Math.abs(y-y2)<=2,`${Math.round(y)} → ${Math.round(y2)}`);
     if(map){

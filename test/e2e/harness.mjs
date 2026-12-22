@@ -153,5 +153,5 @@ export async function openPlace(page,key){
 export async function openHow(page,key){
   const card=await openPlace(page,key);
   if(!await card.locator('details.how').evaluate(d=>d.open))await card.locator('.how > summary').click();
-  await card.locator('.return-slot .how-title, .return-slot .warning, .return-slot .subtext').first().waitFor({timeout:10000}).catch(()=>{});return card;
+  await card.locator('.return-slot').locator('.how-title, .warning, .subtext').first().waitFor({timeout:10000}).catch(()=>{});return card;
 }

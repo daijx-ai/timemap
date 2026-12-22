@@ -193,10 +193,12 @@ export class InteractiveMap {
     for(const pin of pins.sort((a,b)=>a.rank-b.rank||a.index-b.index)){
       const {el,label,at:[x,y]}=pin;el.classList.remove('quiet');
       const lw=label.offsetWidth,lh=label.offsetHeight;if(!lw)continue;
-      const open=labelSpots(lw,lh,pin.origin).filter(([dx,dy])=>{
-        const r=[x+dx,y+dy,x+dx+lw,y+dy+lh];
-        return r[0]>=4&&r[1]>=4&&r[2]<=w-4&&r[3]<=h-4&&!taken.some(t=>hits(r,t))&&!squares.some((q,i)=>i!==pin.index&&hits(r,q));
+      const spots=labelSpots(lw,lh,pin.origin).filter(([dx,dy])=>{
+        const r=[x+dx,y+dy,x+dx+lw,y+dy+lh];return r[0]>=4&&r[1]>=4&&r[2]<=w-4&&r[3]<=h-4&&!taken.some(t=>hits(r,t));
       });
+      let open=spots.filter(([dx,dy])=>!squares.some((q,i)=>i!==pin.index&&hits([x+dx,y+dy,x+dx+lw,y+dy+lh],q)));
+      // The opened place always keeps its name, over another square if need be.
+      if(!open.length&&!pin.rank)open=spots;
       // Off the opened route when there is a choice.
       const free=open.find(([dx,dy])=>!route.some(([a,b])=>a>x+dx-2&&a<x+dx+lw+2&&b>y+dy&&b<y+dy+lh))||open[0];
       const [dx,dy]=free||[-lw/2,-10-lh];

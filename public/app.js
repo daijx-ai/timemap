@@ -680,7 +680,7 @@ function detailNode(x){
     :[node('a',{href:amapLink(o.location,o.name,sp.location,sp.name,p.mode==='drive'?'car':'bus'),target:'_blank',rel:'noreferrer'},'在高德里打开')];
   return node('div',{class:'how-body'},
     node('p',{class:'how-title'},'去程'),rail?leaveNote(t,s.input?.departure):null,outboundNode(x,p)||node('p',{class:'subtext'},'高德没有查到可用的路线。'),
-    node('div',{class:'return-slot'},node('p',{class:'subtext'},'正在准备返程…')),
+    node('div',{class:'return-slot'},node('p',{class:'waiting'},'正在准备返程…')),
     node('div',{class:'route-actions'},rail?node('a',{href:'https://www.12306.cn/',target:'_blank',rel:'noreferrer'},'12306 查车次'):null,...links),
     fine?node('p',{class:'fineprint'},fine):null);
 }

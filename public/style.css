@@ -46,9 +46,9 @@ summary::-webkit-details-marker{display:none}
 .sentence{font-size:22px;line-height:1.75;font-weight:600;letter-spacing:.01em;margin:10px 0 6px}
 .word{font-weight:600;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:7px;max-width:100%}
 .word[aria-expanded="true"]{color:var(--red)}
-.word.empty{color:#8a8a85;font-weight:400;text-decoration-color:var(--red)}
+.word.empty{color:#70706b;font-weight:400;text-decoration-color:var(--red)}
 input.word{appearance:none;background:none;border:0;border-bottom:2px solid var(--red);padding:0;height:1.5em;line-height:1.5;outline:0;caret-color:var(--red);text-decoration:none;vertical-align:baseline}
-input.word::placeholder{color:#8a8a85;opacity:1;font-weight:400}
+input.word::placeholder{color:#70706b;opacity:1;font-weight:400}
 .extras{display:flex;flex-wrap:wrap;gap:0 20px;font-size:13px;color:var(--muted)}
 .extras button{padding:7px 0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .extras [aria-expanded="true"]{color:var(--red)}
@@ -247,6 +247,7 @@ input.word::placeholder{color:#8a8a85;opacity:1;font-weight:400}
 #map-fit{padding:0 9px;font-size:12px}
 .app:not(.has-results) #map-fit{display:none}
 .pick-banner{position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:2;display:flex;gap:16px;align-items:center;background:#fff;border:1px solid var(--ink);padding:9px 14px;font-size:13px;white-space:nowrap}
+.picking .map-toolbar{display:none}
 .pick-banner button{font-weight:600;text-decoration:underline;text-underline-offset:4px;padding:4px 0}
 .map-empty{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:24px;text-align:center;background:#f6f6f4;color:var(--muted);font-size:13px}
 .map-empty button{display:none;color:var(--ink);font-weight:600;padding:8px 0}
@@ -284,6 +285,7 @@ input.word::placeholder{color:#8a8a85;opacity:1;font-weight:400}
 @media(max-width:1000px){.app{grid-template-columns:360px minmax(0,1fr);--pad:20px}.spot-pick{grid-template-columns:96px minmax(0,1fr) auto;column-gap:10px}.row-note{padding-left:106px}#feedback{width:320px}}
 @media(max-width:899px),(max-height:599px){.ruler{display:none}}
 @media(max-height:500px){.app-header{padding-top:10px}.sentence{font-size:19px;margin-top:4px}}
+@media(max-width:700px){.app{grid-template-columns:300px minmax(0,1fr);--pad:16px}}
 
 /* ---------- portrait phones: the map above the list, one column of text before there is anything to map ---------- */
 @media (max-width:760px) and (min-height:501px),(max-width:760px) and (orientation:portrait){
@@ -295,11 +297,9 @@ input.word::placeholder{color:#8a8a85;opacity:1;font-weight:400}
   .app:not(.has-results,.picking) .exploration,.view-saved .exploration{position:absolute;left:0;right:0;top:50px;height:230px;visibility:hidden}
   .has-results .exploration{flex:none;height:clamp(190px,30dvh,280px);border-top:1px solid var(--ink);border-bottom:1px solid var(--ink)}
   .picking .exploration{position:fixed;inset:0;height:auto;z-index:20;border:0}
-  .picking .map-toolbar{display:none}
   .pick-banner{top:max(16px,env(safe-area-inset-top))}
   .map-toolbar{right:10px;top:10px}
   #zoom-in,#zoom-out{display:none}
-  #map-fit{height:36px}
   .app:not(.has-results) .sentence{font-size:28px;line-height:1.72;margin:20px 0 10px}
   .app:not(.has-results) .planner{flex:1 0 auto}
   .app:not(.has-results) .teaser{margin-top:auto}
@@ -313,6 +313,13 @@ input.word::placeholder{color:#8a8a85;opacity:1;font-weight:400}
   .direct{margin:18px 0 24px}
   #feedback{left:16px;right:16px;bottom:max(16px,env(safe-area-inset-bottom));width:auto}
   #data-info{padding:22px 20px 24px}
+}
+/* Fingers: everything that is pressed, except the words of the sentence, is 40px high. */
+@media(pointer:coarse){
+  button:not(.word,.pin,.tick){min-height:40px}
+  .map-toolbar button{min-width:40px}
+  .how>summary,.about-round>summary,.over-group>summary,.direct>summary,.route-actions a{padding-top:11px;padding-bottom:11px}
+  #data-info a{display:inline-block;padding:10px 0}
 }
 @media(min-width:761px){.app:not(.has-results) .planner{flex:1 0 auto}.app:not(.has-results) .teaser{margin-top:auto}}
 @media(max-width:350px){.app{--pad:16px}.spot-pick{grid-template-columns:90px minmax(0,1fr) auto;column-gap:8px}.time b{font-size:26px}.row-note{padding-left:98px}.has-results .sentence{font-size:16px}.app:not(.has-results) .sentence{font-size:25px}}
