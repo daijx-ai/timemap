@@ -446,16 +446,16 @@ test('on the way back from a station, the taxi to it counts when judging whether
 // Live 2026-12-22: 北京 and 杭州 searched at the same moment and both rounds stopped with a rate-limit error, because each
 // request paced only itself.
 test('requests of different visitors share one line per AMap service; other services do not wait',async()=>{
-  const times=[],shared={};const fetcher=async url=>{times.push([new URL(url).pathname,performance.now()]);return {ok:true,json:async()=>({status:'1',pois:[],route:{transits:[]}})};};
-  const visitor=()=>new Amap({getKey:()=>'fake',interval:40,fetcher,shared});
-  const start=performance.now();
+  const times=[],shared={},start=performance.now();
+  const fetcher=async url=>{times.push([new URL(url).pathname,performance.now()-start]);return {ok:true,json:async()=>({status:'1',pois:[],route:{transits:[]}})};};
+  // A frozen clock makes the booked moments exact on a busy machine; only the lower bound of real time is checked.
+  const visitor=()=>new Amap({getKey:()=>'fake',interval:40,now:()=>0,fetcher,shared});
   await Promise.all([visitor().placeText({keywords:'甲'}),visitor().placeText({keywords:'乙'}),visitor().placeText({keywords:'丙'}),visitor().search('丁丁')]);
-  const same=times.filter(([p])=>p==='/v5/place/text').map(([,t])=>t),other=times.find(([p])=>p==='/v3/place/text')[1];
-  assert.ok(same[1]-same[0]>=36&&same[2]-same[1]>=36,`same service ${same.map(t=>(t-start).toFixed(0))}`);
-  assert.ok(other-start<36,`another service waited ${(other-start).toFixed(0)}ms`);
+  assert.deepEqual([...shared.slots],[['/v5/place/text',80],['/v3/place/text',0]]);
+  assert.ok(times.filter(([p])=>p==='/v5/place/text')[2][1]>=76);
 });
 test('a call refused for speed is retried; only an exhausted allowance stops at once',async()=>{
-  for(const infocode of ['10004','10019','10020','10021','10029']){
+  for(const infocode of ['10004','10019','10020','10021','10022','10029']){
     let calls=0;const a=new Amap({getKey:()=>'fake',interval:1,fetcher:async()=>({ok:true,json:async()=>++calls<3?{status:'0',infocode}:{status:'1',pois:[]}})});
     await a.placeText({keywords:'甲'});assert.equal(calls,3,infocode);
   }
