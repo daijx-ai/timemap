@@ -7,7 +7,8 @@ import {SIZES,launch,mockApi,injectSession} from './harness.mjs';
 const base=(process.argv[2]||'http://127.0.0.1:4317').replace(/\/$/,'');
 const session=JSON.parse(fs.readFileSync(new URL('./fixtures/beijing-live.json',import.meta.url)));
 const failures=[];
-for(const size of SIZES){
+const [part,parts]=(process.argv[3]||'0/1').split('/').map(Number);
+for(const size of SIZES.filter((_,i)=>i%parts===part)){
   const {page,close}=await launch(size);
   try{
     await mockApi(page,'s6');await injectSession(page,session);await page.goto(base);
