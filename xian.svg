@@ -7,7 +7,7 @@
     <text x="730" y="46" font-size="17" text-anchor="end" fill="#636360">2026-12-22 高德记录</text>
     <path d="M30 64H730" stroke="#111" stroke-width="2.5"/>
     <g font-size="25" font-weight="700">
-      <text x="30" y="115" fill="#d5331a">龙门石窟</text>
+      <text x="30" y="115" fill="#cd2e15">龙门石窟</text>
       <text x="30" y="210">麦积山石窟</text>
     </g>
     <g font-size="19" fill="#636360">
@@ -17,11 +17,11 @@
       <text x="206" y="210">高铁加打车</text>
     </g>
     <g text-anchor="end" font-size="29" font-weight="700">
-      <text x="730" y="116" fill="#d5331a">2 小时 56 分</text>
+      <text x="730" y="116" fill="#cd2e15">2 小时 56 分</text>
       <text x="730" y="211">3 小时 24 分</text>
     </g>
     <!-- Both bars start at zero. 524 px represent 4 hours. -->
-    <path d="M206 144h383.65" stroke="#d5331a" stroke-width="12"/>
+    <path d="M206 144h383.65" stroke="#cd2e15" stroke-width="12"/>
     <path d="M206 239h444.34" stroke="#111" stroke-width="12"/>
     <path d="M206 280H730 M206 272v8 M337 274v6 M468 272v8 M599 274v6 M730 272v8" stroke="#111" stroke-width="1.5" fill="none"/>
     <g font-size="16" fill="#636360" text-anchor="middle">

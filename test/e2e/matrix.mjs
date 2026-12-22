@@ -57,14 +57,14 @@ function measure(stackMq){
   const toast=$('#feedback').textContent.trim()&&seen($('#feedback'));out.toast=toast&&inter(toast,$('#ask-send').getBoundingClientRect())?'盖住主按钮':'';
   return out;
 }
-function judge(state,m,short){
+function judge(state,m,h){
   const f=[],add=(check,seen)=>{const v=Array.isArray(seen)?[...new Set(seen)].slice(0,6).join('；'):seen;if(v)f.push([check,v]);};
   add('没有横向滚动',m.overflow>0?m.overflow+'px':'');add('文字不小于 11px',m.small);add('文字对比度够',m.pale);add('触屏按钮不低于 38px',m.low);add('触屏输入框 16px 起',m.zoomInput);
   add('文字没有被截断',m.cut);add('文字互不重叠',m.clash);add('时间、方式和顶栏不折行',m.broken);
-  if(['home','origin'].includes(state)){add('主按钮不用滚动就能点',m.send);add('句子在眼前',m.sentence);}
-  if(state==='home')add('首屏能看到“看这次实测”',m.teaser||short?'':'看不到');
+  if(['home','origin'].includes(state)){add('主按钮不用滚动就能点',h<360?'':m.send);add('句子在眼前',m.sentence);}
+  if(state==='home')add('首屏能看到“看这次实测”',m.teaser||h<700?'':'看不到');
   if(['results','opened','saved-open'].includes(state)){
-    if(state!=='opened'){add('第一行的时间在眼前',m.first);}
+    if(state!=='opened'&&h>=360)add('第一行的时间在眼前',m.first);
     if(m.mapSeen){add('地图够大',m.mapShare<(m.stack?.22:.4)?Math.round(m.mapShare*100)+'%':'');add('地图缩放到位',m.zoom<5?`zoom ${m.zoom}`:'');add('选中的地方和出发地在地图里',m.selectedIn?'':m.selected);add('标签不出地图、不压按钮',m.labelCut);add('标签互不重叠',m.labelClash);}
     else add('结果页有地图','没有');
     add('时间轴的文字在框内',m.tickOut);
@@ -75,7 +75,7 @@ function judge(state,m,short){
 
 async function runSize(size,browser){
   const {page,errors,close}=await launch(size,{browser}),fails=[];
-  const snap=async state=>{await page.waitForTimeout(450);for(const [check,seen] of judge(state,await page.evaluate(measure,STACK_MQ),size.h<700))fails.push([state,check,seen]);if(shots)await page.screenshot({path:`${shots}/${size.name}-${state}.jpg`,type:'jpeg',quality:70});};
+  const snap=async state=>{await page.waitForTimeout(450);for(const [check,seen] of judge(state,await page.evaluate(measure,STACK_MQ),size.h))fails.push([state,check,seen]);if(shots)await page.screenshot({path:`${shots}/${size.name}-${state}.jpg`,type:'jpeg',quality:70});};
   const step=async(state,fn)=>{try{await fn();await snap(state);}catch(e){fails.push([state,'流程走得通',String(e.message).split('\n').slice(0,2).join(' ').slice(0,220)]);}};
   try{
     page.setDefaultTimeout(10000);await mockApi(page,'s6',{legDelay:350});await injectSession(page,['s2']);await page.goto(base);

@@ -1,5 +1,5 @@
 let sdkLoading,loadedKey;
-const INK='#111111',RED='#d5331a';
+const INK='#111111',RED='#cd2e15';
 const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 const frame=fn=>typeof requestAnimationFrame==='function'?requestAnimationFrame(fn):setTimeout(fn,16);
 const toPoint=p=>typeof p==='string'?p.split(',').map(Number):p;

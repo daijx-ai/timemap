@@ -20,7 +20,7 @@ function page({code='PROVIDER_LIMIT',partial=false,planLimit=false}={}){
     $,node:(tag,attrs,...children)=>({tag,attrs,children}),openExample(){},showExample(){},
     feedback:(message,error)=>{const e=$('#feedback');e.children=[];e.textContent=message;e.error=error;notes.push(message);},
     setBusy:on=>{state.busy=on;},startProgress(){},announce(){},sideTop(){},updateSend(){},openBest(){},
-    updateAskOrigin(){},busyButton(){},renderSession(){},renderProgress(){},fitMap(){},liveMap(){},renderCard(){},
+    updateAskOrigin(){},renderSession(){},renderProgress(){},fitMap(){},liveMap(){},renderCard(){},
     storeSession(){},hideResults(){},showTrains(){},endProgress:(message,kind)=>{context.progress.final={message,kind};},
     duration:()=>'',contrastOf:()=>false,sleep:async()=>{},
     currentPrefs:()=>s.prefs,travelDates:()=>({departure:'2026-12-12T08:00',returnAt:'2026-12-13T18:00'}),shortPlace:()=>'',

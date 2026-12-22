@@ -49,3 +49,16 @@ export function pickMode(leg,prefMode='any',hours=3){
   const estimate=mode==='transit'&&uncertain;
   return {...out,mode,seconds,estimate,fits:!estimate&&fitsWithin(seconds,hours),prefOver:!!pref&&prefUsable&&mode!==pref,slow:mode==='transit'&&slow};
 }
+const levelTier=p=>({'世界遗产':2,'5A':2,'4A':1}[p.level]??0);
+// The summary leads with one place, and the list opens the same one. A "looks far, is close" place wins (most
+// notable, then the best distance per minute); otherwise the most notable fitting place, then the best rated, then the nearest (live 成都: 罗汉寺 led over 乐山大佛).
+// A place whose route AMap answers very slowly (rough) never leads: its time is only a reference.
+// mode: the visitor's choice. With 优先高铁 (优先自驾) the sentence leads with a place reached that way when one fits;
+// it led with a place that fell back to driving while two rail places fitted (Gemini review 2026-12-11).
+export function selectHero(places,mode='any'){
+  const all=places.filter(p=>p.fits&&p.oneWayMinutes!=null&&!p.rough),ratio=p=>(p.straightKm||0)/p.oneWayMinutes;
+  const way=mode==='rail'?all.filter(p=>p.mode==='transit'&&p.rail):mode==='drive'?all.filter(p=>p.mode==='drive'):[];
+  const fits=way.length?way:all;
+  return fits.filter(p=>p.contrast&&p.oneWayMinutes>0).sort((a,b)=>levelTier(b)-levelTier(a)||ratio(b)-ratio(a))[0]
+    ||fits.sort((a,b)=>levelTier(b)-levelTier(a)||(b.rating??4)-(a.rating??4)||a.oneWayMinutes-b.oneWayMinutes)[0]||null;
+}

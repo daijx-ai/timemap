@@ -185,11 +185,11 @@ const FLOWS={
   // What is said while waiting, and the old list during the next batch.
   async waiting({page,c}){
     await chooseCity(page);c('提示大约多久',await text(page,'#ask-hint')==='大约半分钟，结果会一个个出来。',await text(page,'#ask-hint'));
-    await search(page);await page.waitForFunction(()=>/AI 正在挑地方/.test(document.querySelector('.ap-head strong')?.textContent||''));
+    await search(page);await page.waitForFunction(()=>/大约半分钟/.test(document.querySelector('.ap-head strong')?.textContent||''));
     const seen=await page.locator('.ask-progress').evaluate(e=>{const r=e.getBoundingClientRect(),h=document.elementFromPoint(r.left+20,(r.top+r.bottom)/2);return r.top>=0&&r.bottom<=innerHeight&&!!h&&e.contains(h);});
     c('进度就在眼前，并且在走秒',seen&&/\d+ 秒/.test(await text(page,'.ap-time')),`在眼前=${seen}`);
     await page.waitForFunction(()=>/正在查天气、写总结/.test(document.querySelector('.ap-head strong')?.textContent||''),null,{timeout:20000});
-    c('写总结时按钮也跟着变',await text(page,'#ask-send')==='正在写总结…',await text(page,'#ask-send'));
+    c('查的时候按钮写着正在找，提示不重复',await text(page,'#ask-send')==='正在找…'&&!await text(page,'#ask-hint'),await text(page,'#ask-send')+'｜'+await text(page,'#ask-hint'));
     await waitDone(page);await page.locator('.primary-chip').click();await sleep(500);
     c('推下一批时旧结果还在，但变淡',await page.locator('#result-section').evaluate(e=>e.classList.contains('stale'))&&(await list(page)).length>=6,'没有');
     c('推下一批时进度又回到眼前',await page.waitForFunction(()=>{const r=document.querySelector('.ask-progress')?.getBoundingClientRect();return r&&r.top>=0&&r.bottom<=innerHeight;},null,{timeout:2500}).then(()=>true,()=>false),'不在');
@@ -201,10 +201,10 @@ const FLOWS={
     await chooseCity(page);await setPref(page,'hours','5');await search(page);await waitDone(page);await sleep(900);
     const [a,b]=(await list(page)).filter(r=>!r.active).map(r=>r.key),row=k=>page.locator(`#results [data-key="${k}"] .spot-pick`);
     await row(b).scrollIntoViewIfNeeded();await row(a).click();await sleep(500);
-    // At the top of the list there is nothing to scroll back: bring the row up first.
+    // Bring the row up first, so that there is something to scroll back; a list that fits its window has nothing.
     await row(b).evaluate(e=>{const s=document.querySelector('#side');s.scrollTop+=e.getBoundingClientRect().top-s.getBoundingClientRect().top-40;});await sleep(100);
-    const y=await row(b).evaluate(e=>e.getBoundingClientRect().top);await row(b).evaluate(e=>e.click());await sleep(500);const y2=await row(b).evaluate(e=>e.getBoundingClientRect().top);
-    c('点下面一行时，上一行收起也不会让它跳走',Math.abs(y-y2)<=2,`${Math.round(y)} → ${Math.round(y2)}`);
+    const y=await row(b).evaluate(e=>e.getBoundingClientRect().top);await row(b).evaluate(e=>e.click());await sleep(500);const y2=await row(b).evaluate(e=>e.getBoundingClientRect().top),atTop=await page.locator('#side').evaluate(e=>e.scrollTop<1);
+    c('点下面一行时，上一行收起也不会让它跳走',Math.abs(y-y2)<=2||atTop&&y2<y,`${Math.round(y)} → ${Math.round(y2)}`);
     if(map){
       const pin=await page.evaluate(()=>document.querySelector('#map-sdk .pin.selected')?.title||'');c('地图上选中的是同一个地方',pin.startsWith(b),`${b} / ${pin}`);
       await page.locator(`#map-sdk .pin[title^="${a}"]`).evaluate(e=>e.click());await sleep(700);
@@ -223,6 +223,7 @@ const FLOWS={
     c('打开就是龙门石窟，326 公里排在 270 公里的麦积山石窟前面',rows[at('龙门石窟')]?.active&&at('龙门石窟')<at('麦积山石窟')&&/326 公里/.test((await rowOf(page,'龙门石窟')).way)&&/270 公里/.test((await rowOf(page,'麦积山石窟')).way),JSON.stringify(rows));
     c('写明是哪天的记录',/2026-12-22 的高德记录/.test(await text(page,'.record-note')),await text(page,'.record-note'));
     c('句子换成示例的条件',/从 西安钟楼 出发/.test(await text(page,'.sentence')),await text(page,'.sentence'));
+    c('打开的就是总结里说的那个地方',(await text(page,'.summary-line')).startsWith('龙门石窟'),await text(page,'.summary-line'));
     await openHow(page,'麦积山石窟');c('往返明细都有',(await outbound(page,'麦积山石窟')).length>=4&&(await homeward(page,'麦积山石窟')).length>=4,'缺');
     c('整个过程没有发出查询',!['plan','leg','finish','ret','location','places'].some(k=>calls[k].length),JSON.stringify(Object.fromEntries(Object.entries(calls).map(([k,v])=>[k,v.length]))));
     await page.goBack();await page.locator('#open-example').waitFor();c('按返回回到首页',await page.locator('#result-section').isHidden(),'还在结果里');

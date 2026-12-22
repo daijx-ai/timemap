@@ -1,6 +1,6 @@
 import {refreshRecordedTrip,catchable} from './timing.js?v=0.11.0';
 import {InteractiveMap} from './map.js?v=0.11.0';
-import {duration,about,partOf,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.11.0';
+import {duration,about,partOf,fitsWithin,contrastOf,pickMode,isSlow,selectHero} from './format.js?v=0.11.0';
 import {examplesFor} from './examples.js?v=0.11.0';
 const $=s=>document.querySelector(s);
 // Portrait phones: the map sits above the list. Everywhere else the list is a column beside the map. Same test as style.css.
@@ -225,7 +225,7 @@ function updateSend(){
   const changed=conditionsChanged(),s=state.session,shown=hasResults()&&!$('#result-section').hidden,b=$('#ask-send');
   $('#ask-cta').hidden=shown&&!changed&&!state.busy&&!s.direct&&!s.readOnly;
   $('#result-section').classList.toggle('stale',shown&&(changed||state.busy&&!unsettled(lastRound(s))&&lastRound(s).summary!==null));
-  $('#ask-hint').textContent=!state.origin?'':prefs.days==='day'&&prefs.hours>=4?'当天来回路上较久，建议至少住一晚。':shown?'':'大约半分钟，结果会一个个出来。';
+  $('#ask-hint').textContent=!state.origin||state.busy?'':prefs.days==='day'&&prefs.hours>=4?'当天来回路上较久，建议至少住一晚。':shown?'':'大约半分钟，结果会一个个出来。';
   if(shown&&wasChanged&&!changed&&!state.busy)liveMap();
   wasChanged=changed;if(state.busy)return;
   b.textContent=!state.origin?'先填从哪里出发':shown?'按新条件找':'找找能去哪';
@@ -233,7 +233,7 @@ function updateSend(){
 $('#ask-form').addEventListener('submit',e=>{e.preventDefault();if(state.busy)return;if(!state.origin){needOrigin();return;}openPanel(null);startSession();});
 
 // ---------- progress ----------
-const STEPS=['AI 挑地方','高德查单程','天气和总结'],HEADS=['AI 正在挑地方','高德正在查单程','正在查天气、写总结'];
+const STEPS=['AI 挑地方','高德查单程','天气和总结'],HEADS=['大约半分钟，结果会一个个出来','正在查单程','正在查天气、写总结'];
 const progress={timer:null,start:0,step:0,headline:'',final:null,note:''};
 function progressNode(){
   const p=progress,secs=Math.round((Date.now()-p.start)/1000);
@@ -244,16 +244,14 @@ function progressNode(){
 }
 function renderProgress(){
   const p=progress;if(!p.start)return;
-  if(state.busy)busyButton();
   $('#ask-log').replaceChildren(p.final?node('p',{class:p.final.kind},p.final.text):progressNode());
 }
 function startProgress(){clearInterval(progress.timer);Object.assign(progress,{start:Date.now(),step:0,headline:'',final:null,note:''});progress.timer=setInterval(renderProgress,1000);renderProgress();}
 function endProgress(text,kind){clearInterval(progress.timer);progress.final={text,kind};renderProgress();announce(text);}
-function busyButton(){$('#ask-send').textContent=progress.step===0?'AI 正在挑地方…':progress.step===1?'正在查路线…':'正在写总结…';}
 function setBusy(on){
   if(on){leaveExample();if(state.mapDeferred)startMap();}
   state.busy=on;$('#ask-form').classList.toggle('busy',on);$('#ask-send').disabled=on;
-  if(on)busyButton();updateSend();
+  if(on)$('#ask-send').textContent='正在找…';updateSend();
   document.querySelectorAll('#next-round button,#next-round input,#results [data-act="retry"]').forEach(b=>b.disabled=on);
 }
 
@@ -264,6 +262,11 @@ const wholeRound=e=>['NOT_CONFIGURED','PROVIDER_AUTH'].includes(e?.code)||/^AI_/
 const lastRound=s=>s?.rounds[s.rounds.length-1];
 const pick=(s,x)=>pickMode(x.leg,s.prefs.mode,s.prefs.hours);
 const minutesOf=sec=>sec==null?null:Math.round(sec/60);
+// The places with a usable time that the visitor did not turn down, as /api/ask/finish takes them.
+const placesOf=(s,r)=>r.spots.filter(x=>x.leg&&x.status!=='rejected').map(x=>({x,p:pick(s,x)})).filter(({p})=>p.seconds!=null&&!p.estimate).map(({x,p})=>({
+  name:x.spot.name,amapName:x.spot.amapName||x.spot.name,city:x.spot.city,adcode:x.spot.adcode,location:x.spot.location,straightKm:x.straightKm,
+  oneWayMinutes:minutesOf(p.seconds),oneWayText:about(partOf(x.leg,p)).replace('约 ',''),mode:p.mode,rail:p.mode==='transit'&&!!x.leg.transit?.rail,rough:p.rough,fits:p.fits,contrast:p.fits&&contrastOf(x.straightKm,x.leg,p.mode,p.seconds),
+  style:x.style||'',level:x.spot.level||null,rating:x.spot.rating??null}));
 // Fitting places first, then by the time the card shows. The selected card keeps its selection across the re-sort.
 function sortRound(s,r){
   const sel=state.selected!=null?r.spots[state.selected]?.spot.name:null,key=new Map(r.spots.map(x=>{const p=pick(s,x);return [x,[p.estimate?2:p.fits?0:1,p.seconds??1e9]];}));
@@ -275,8 +278,8 @@ function placeRef(s,x){return {name:x.spot.name,amapName:x.spot.amapName||x.spot
 function refsOf(s,names){const all=s.rounds.flatMap(r=>r.spots);return names.map(n=>{const x=all.findLast(v=>v.spot.name===n);return x?placeRef(s,x):{name:n,amapName:n,location:'',straightKm:null,minutes:null};});}
 // The AI proposes, AMap checks: both stay in the sentence (filled = places AMap added to make up the round).
 function checkedText(c,n){
-  if(!c||c.proposed==null)return `已挑出 ${n} 个地方，正在算单程…`;
-  const filled=c.filled||0;return `AI 提了 ${c.proposed} 个，高德核对后留下 ${Math.max(0,(c.kept??n)-filled)} 个${filled?`（另补 ${filled} 个）`:''}，正在算单程…`;
+  if(!c||c.proposed==null)return `已挑出 ${n} 个地方`;
+  const filled=c.filled||0;return `AI 提了 ${c.proposed} 个，高德核对后留下 ${Math.max(0,(c.kept??n)-filled)} 个${filled?`（另补 ${filled} 个）`:''}`;
 }
 async function startSession(){
   const prev=state.session;
@@ -299,7 +302,7 @@ async function runRound({direction='',label=''}){
       lastRound:last?last.spots.map(x=>{const p=pick(s,x);return {name:x.spot.name,straightKm:x.straightKm,minutes:minutesOf(p.seconds),fits:p.fits};}):[],direction,profile:last?.profile||''}});
     s.input=plan.input;
     round={number,direction,label,input:{...s.input},prefs:{...s.prefs},profile:plan.profile??plan.round?.profile??'',checked:plan.checked||null,queriedAt:new Date().toISOString(),spots:plan.spots.map(x=>({...x,status:'pending',leg:null})),summary:null,directions:[],weather:[]};
-    s.rounds.push(round);state.selected=null;state.map.frame='all';progress.step=1;progress.headline=checkedText(round.checked,round.spots.length);busyButton();
+    s.rounds.push(round);state.selected=null;state.map.frame='all';progress.step=1;progress.headline=checkedText(round.checked,round.spots.length);
     renderSession(true);renderProgress();announce(progress.headline);
     // Two places at a time: each /api/leg is its own Worker request, so this halves the wait without exceeding
     // per-request limits. A rate limit stops both workers; the places not reached are marked, not left spinning.
@@ -318,12 +321,8 @@ async function runRound({direction='',label=''}){
     if(stop&&wholeRound(stop))throw stop;
     let skipped=0;
     if(stop)for(const x of round.spots)if(x.status==='pending'||x.status==='active'){x.status='fail';x.error=stop.code==='PROVIDER_LIMIT'?stop.message:'查询太频繁，这个没来得及查';skipped++;}
-    sortRound(s,round);progress.step=2;progress.headline='';busyButton();if(state.selected==null)openBest(round);renderSession();if(state.map.frame==='all')fitMap();renderProgress();
-    // Contract C9: only places with a usable time that the visitor did not turn down.
-    const places=round.spots.filter(x=>x.leg&&x.status!=='rejected').map(x=>({x,p:pick(s,x)})).filter(({p})=>p.seconds!=null&&!p.estimate).map(({x,p})=>({
-      name:x.spot.name,amapName:x.spot.amapName||x.spot.name,city:x.spot.city,adcode:x.spot.adcode,location:x.spot.location,straightKm:x.straightKm,
-      oneWayMinutes:minutesOf(p.seconds),oneWayText:about(partOf(x.leg,p)).replace('约 ',''),mode:p.mode,rail:p.mode==='transit'&&!!x.leg.transit?.rail,rough:p.rough,fits:p.fits,contrast:p.fits&&contrastOf(x.straightKm,x.leg,p.mode,p.seconds),
-      style:x.style||'',level:x.spot.level||null,rating:x.spot.rating??null}));
+    sortRound(s,round);progress.step=2;progress.headline='';if(state.selected==null)openBest(round);renderSession();if(state.map.frame==='all')fitMap();renderProgress();
+    const places=placesOf(s,round);
     // Nothing to sum up: say so here instead of sending an empty request the server must refuse.
     if(stop?.code==='PROVIDER_LIMIT')round.summary=places.length?`已查到 ${places.length} 个，其中 ${places.filter(p=>p.fits).length} 个在 ${s.prefs.hours} 小时内。其余没查成：${stop.message}`:stop.message;
     else if(!places.length&&round.spots.some(x=>pick(s,x).estimate))round.summary='时刻或接驳信息不全，无法判断是否在单程上限内。';
@@ -491,9 +490,9 @@ function groupedCards(s,r){
 }
 // The place opened for the visitor when a round ends: the one farthest away among those that are quick to reach.
 function openBest(r){
-  const s=state.session,fit=r.spots.map((x,i)=>({x,i,p:pick(s,x)})).filter(({x,p})=>x.status==='done'&&p.fits);
-  const far=fit.filter(({x,p})=>contrastOf(x.straightKm,x.leg,p.mode,p.seconds)).sort((a,b)=>b.x.straightKm-a.x.straightKm)[0];
-  state.selected=(far||fit[0])?.i??null;state.map.frame='all';
+  const s=state.session,places=placesOf(s,r),name=(selectHero(places,s.prefs.mode)||places.find(p=>p.fits))?.name;
+  const i=r.spots.findIndex(x=>x.spot.name===name);
+  state.selected=i<0?null:i;state.map.frame='all';
 }
 function renderCard(i){const s=state.session,r=lastRound(s),old=$('#spot-'+i);if(old&&r.spots[i])old.replaceWith(cardNode(r.spots[i],i));}
 const md=d=>{const m=String(d||'').match(/^\d{4}-(\d{2})-(\d{2})/);return m?`${+m[1]}/${+m[2]}`:String(d||'');};
@@ -568,7 +567,7 @@ function legLabel(leg){
 }
 // shown: the rounded time this row displays so that the rows add up (routeRows); the leg's own time otherwise.
 function legView(leg,endName,shown=null,startName=''){
-  const label=legLabel(leg),name=leg.name||'',seat=leg.mode==='铁路'?seatText(leg.seats):'',sec=shown??leg.duration;
+  const label=legLabel(leg),name=leg.name||'',seat=leg.mode==='铁路'?leg.seat?`${leg.seat.name}约 ${money(leg.seat.price)}`:seatText(leg.seats):'',sec=shown??leg.duration;
   // No train number or clock from AMap: 7 of its 25 trains were not in the day's timetable (2026-12-22). The list above has them.
   if(leg.mode==='铁路')return node('div',{class:'leg rail'},node('strong',{},label),node('p',{},`${leg.from} → ${leg.to}`),node('p',{},[sec==null?'耗时未提供':leg.typical?`多数车 ${duration(sec)}${sec-leg.duration>=300?`，最快 ${duration(leg.duration)}`:''}`:`最快约 ${duration(sec)}`,seat].filter(Boolean).join(' · ')));
   const title=/^(地铁|轨道交通)/.test(name)||name.startsWith(leg.mode)||name.startsWith(label)||/接驳/.test(name)?name:`${label} · ${name}`;

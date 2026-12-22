@@ -1,6 +1,6 @@
 /* White paper, black ink, one red. Times are the largest thing on the page; everything else is a line or a word. */
 @font-face{font-family:"Timetable Digits";src:url("/digits.woff2") format("woff2");font-weight:600;font-display:swap;unicode-range:U+30-39}
-:root{--ink:#111;--text:#333;--muted:#636360;--line:#dcdcd8;--red:#d5331a;--pad:26px;color-scheme:light}
+:root{--ink:#111;--text:#333;--muted:#636360;--line:#dcdcd8;--red:#cd2e15;--pad:26px;color-scheme:light}
 *,::before,::after{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
@@ -285,7 +285,7 @@ input.word::placeholder{color:#70706b;opacity:1;font-weight:400}
 @media(max-width:1000px){.app{grid-template-columns:360px minmax(0,1fr);--pad:20px}.spot-pick{grid-template-columns:96px minmax(0,1fr) auto;column-gap:10px}.row-note{padding-left:106px}#feedback{width:320px}}
 @media(max-width:899px),(max-height:599px){.ruler{display:none}}
 @media(max-height:500px){.app-header{padding-top:10px}.sentence{font-size:19px;margin-top:4px}}
-@media(max-width:700px){.app{grid-template-columns:300px minmax(0,1fr);--pad:16px}}
+@media(max-width:600px){.app{grid-template-columns:300px minmax(0,1fr);--pad:16px}}
 
 /* ---------- portrait phones: the map above the list, one column of text before there is anything to map ---------- */
 @media (max-width:760px) and (min-height:501px),(max-width:760px) and (orientation:portrait){
