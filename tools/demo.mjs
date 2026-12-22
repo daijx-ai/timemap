@@ -1,7 +1,14 @@
 // Drives the live site for the contest recording; ffmpeg records the screen. Captions and the pointer are drawn on the page.
 import {chromium} from 'playwright';import fs from 'node:fs';
-const b=await chromium.launch({headless:false,args:['--kiosk','--window-position=0,0','--window-size=1920,1080','--force-device-scale-factor=1.25','--hide-scrollbars','--disable-infobars','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--ignore-gpu-blocklist']});
-const p=await(await b.newContext({viewport:null,locale:'zh-CN'})).newPage();p.setDefaultTimeout(60000);
+const gl=()=>{ // AMap refuses the software WebGL of a CI machine and would draw its old low-detail map
+  const get=HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext=function(type,o){return get.call(this,type,/webgl/.test(type)?{...o,failIfMajorPerformanceCaveat:false}:o);};
+  for(const C of [self.WebGLRenderingContext,self.WebGL2RenderingContext]){if(!C)continue;const par=C.prototype.getParameter;C.prototype.getParameter=function(p){return p===37446?'ANGLE (Apple, Apple M2, OpenGL 4.1)':p===37445?'Google Inc. (Apple)':par.call(this,p);};}
+};
+// A profile with translation off and a kiosk window; sizes are in page pixels, so 1536×864 at 1.25 fills 1920×1080.
+fs.mkdirSync('/tmp/demo-profile/Default',{recursive:true});fs.writeFileSync('/tmp/demo-profile/Default/Preferences',JSON.stringify({translate:{enabled:false},translate_blocked_languages:['zh-CN','en'],intl:{accept_languages:'zh-CN,zh'}}));
+const b=await chromium.launchPersistentContext('/tmp/demo-profile',{headless:false,viewport:null,locale:'zh-CN',args:['--kiosk','--lang=zh-CN','--window-position=0,0','--window-size=1536,864','--force-device-scale-factor=1.25','--hide-scrollbars','--disable-infobars','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--ignore-gpu-blocklist']});
+await b.addInitScript(gl);const p=b.pages()[0]||await b.newPage();p.setDefaultTimeout(60000);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),t0=Date.now(),log=[];
 const ui=()=>p.evaluate(()=>{
   if(document.querySelector('#cap'))return;
@@ -20,6 +27,8 @@ const card0=html=>p.evaluate(h=>{const d=document.createElement('div');d.id='car
 const drop=()=>p.evaluate(()=>{const d=document.querySelector('#card0');if(d){d.style.opacity=0;setTimeout(()=>d.remove(),500);}}).then(()=>sleep(600));
 
 await p.goto('https://timemap.daijx.com/');await sleep(5000);
+const win=await p.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio]);console.log('window',win.join(' '));
+if(Math.abs(win[0]-1536)>2||Math.abs(win[1]-864)>2)throw new Error('窗口没有铺满录制画面：'+win);
 await card0('<div style="text-align:center"><div style="font-size:66px;font-weight:800">时间地图</div><div style="font-size:32px;margin-top:20px;color:#244fc1;font-weight:600">看着远，其实很近</div><div style="font-size:22px;margin-top:34px;color:#465b79">2026 高德空间智能开发者大赛 · 探图者计划 V2 · 形式 B</div></div>');
 fs.writeFileSync('media/start','');await sleep(1500);
 await sleep(4500);await drop();
