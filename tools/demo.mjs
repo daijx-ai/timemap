@@ -12,7 +12,7 @@ await b.addInitScript(gl);const p=b.pages()[0]||await b.newPage();p.setDefaultTi
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),t0=Date.now(),log=[];
 const ui=()=>p.evaluate(()=>{
   if(document.querySelector('#cap'))return;
-  const cap=document.createElement('div');cap.id='cap';cap.style.cssText='position:fixed;left:50%;bottom:26px;transform:translateX(-50%);max-width:980px;padding:13px 24px;border-radius:12px;background:rgba(15,28,48,.9);color:#fff;font:600 23px/1.5 "Noto Sans CJK SC",sans-serif;text-align:center;z-index:2147483646;pointer-events:none;opacity:0;transition:opacity .25s';
+  const cap=document.createElement('div');cap.id='cap';cap.style.cssText='position:fixed;left:50%;bottom:26px;transform:translateX(-50%);width:max-content;max-width:1400px;white-space:nowrap;padding:13px 24px;border-radius:12px;background:rgba(15,28,48,.9);color:#fff;font:600 23px/1.5 "Noto Sans CJK SC",sans-serif;text-align:center;z-index:2147483646;pointer-events:none;opacity:0;transition:opacity .25s';
   const dot=document.createElement('div');dot.id='dot';dot.style.cssText='position:fixed;left:-60px;top:-60px;width:26px;height:26px;margin:-13px;border-radius:50%;background:rgba(255,122,26,.55);border:3px solid #ff7a1a;box-sizing:border-box;z-index:2147483647;pointer-events:none;transition:transform .15s';
   (document.querySelector('dialog[open]')||document.body).append(cap,dot);
   addEventListener('mousemove',e=>{dot.style.left=e.clientX+'px';dot.style.top=e.clientY+'px';},true);
@@ -23,11 +23,11 @@ const show=(sel,block='center')=>p.evaluate(([s,b])=>document.querySelector(s)?.
 const go=async loc=>{const box=await loc.boundingBox();if(!box)throw new Error('not visible');await p.mouse.move(box.x+box.width/2,box.y+box.height/2,{steps:28});await sleep(350);};
 const click=async loc=>{if(typeof loc==='string')loc=p.locator(loc).first();await go(loc);await p.mouse.down();await sleep(90);await p.mouse.up();await sleep(500);};
 const card=n=>`#results [data-key="${n}"]`;
-const card0=html=>p.evaluate(h=>{const d=document.createElement('div');d.id='card0';d.style.cssText='position:fixed;inset:0;z-index:2147483000;background:#f3f6fc;display:flex;align-items:center;justify-content:center;gap:70px;color:#182e4c;font-family:"Noto Sans CJK SC",sans-serif;opacity:0;transition:opacity .5s';d.innerHTML=h;document.body.append(d);requestAnimationFrame(()=>requestAnimationFrame(()=>{d.style.opacity=1;}));},html);
+const card0=html=>p.evaluate(h=>{const dot=document.querySelector('#dot');if(dot)dot.style.left='-60px';const d=document.createElement('div');d.id='card0';d.style.cssText='position:fixed;inset:0;z-index:2147483000;background:#f3f6fc;display:flex;align-items:center;justify-content:center;gap:70px;color:#182e4c;font-family:"Noto Sans CJK SC",sans-serif;opacity:0;transition:opacity .5s';d.innerHTML=h;document.body.append(d);requestAnimationFrame(()=>requestAnimationFrame(()=>{d.style.opacity=1;}));},html);
 const drop=()=>p.evaluate(()=>{const d=document.querySelector('#card0');if(d){d.style.opacity=0;setTimeout(()=>d.remove(),500);}}).then(()=>sleep(600));
 
 await p.goto('https://timemap.daijx.com/');await sleep(5000);
-const win=await p.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio]);console.log('window',win.join(' '));
+const win=await p.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio]);console.log('window',win.join(' '));console.log('version',await p.evaluate(()=>document.querySelector('link[href*="style.css"]').href.split('v=')[1]),'zoom',await p.evaluate(()=>document.querySelector('#map-sdk').dataset.zoom));
 if(Math.abs(win[0]-1536)>2||Math.abs(win[1]-864)>2)throw new Error('窗口没有铺满录制画面：'+win);
 await card0('<div style="text-align:center"><div style="font-size:66px;font-weight:800">时间地图</div><div style="font-size:32px;margin-top:20px;color:#244fc1;font-weight:600">看着远，其实很近</div><div style="font-size:22px;margin-top:34px;color:#465b79">2026 高德空间智能开发者大赛 · 探图者计划 V2 · 形式 B</div></div>');
 fs.writeFileSync('media/start','');await sleep(1500);
