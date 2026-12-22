@@ -101,7 +101,8 @@ input.word::placeholder{color:#70706b;opacity:1;font-weight:400}
 .direct[open]{padding-bottom:180px}
 .direct input{display:block;width:100%;border:0;border-bottom:2px solid var(--ink);padding:10px 0;font-size:16px;outline:0;background:none}
 .direct input:focus{border-color:var(--red)}
-#connection-notice{margin-top:16px}
+/* Beside the list the map itself says so; on a phone it is not on screen yet. */
+#connection-notice{display:none;margin-top:16px}
 .teaser{display:grid;grid-template-columns:104px minmax(0,1fr);gap:16px;align-items:center;width:100%;margin-top:28px;border-top:2px solid var(--ink);padding-top:16px;font-size:13px;line-height:1.6;color:var(--text)}
 .teaser img{width:104px;height:96px;object-fit:cover}
 .teaser span span{display:block}
@@ -309,6 +310,7 @@ input.word::placeholder{color:#70706b;opacity:1;font-weight:400}
   .extras button,.quick button,.seg button,.no-fit-actions button,.next-chips button,.spot-actions button,.how>summary,.saved-actions button,.route-actions a{padding-top:10px;padding-bottom:10px}
   .quick,.seg{font-size:16px}
   .style-card{padding:12px 0;font-size:16px;grid-template-columns:96px minmax(0,1fr)}
+  #connection-notice:not([hidden]){display:block}
   .results-box{padding-top:14px}
   .direct{margin:18px 0 24px}
   #feedback{left:16px;right:16px;bottom:max(16px,env(safe-area-inset-bottom));width:auto}

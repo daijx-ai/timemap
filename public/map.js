@@ -57,7 +57,8 @@ export class InteractiveMap {
       if(this.map)this.map.destroy();
       this.map=new AMap.Map(this.container,{viewMode:'2D',mapStyle:'amap://styles/whitesmoke',zoom:this.small()?3.6:4.6,center:[108,34.5],resizeEnable:true,dragEnable:true,zoomEnable:true,scrollWheel:false,doubleClickZoom:true,touchZoom:true,keyboardEnable:true,animateEnable:!reducedMotion()});
       await new Promise((resolve,reject)=>{
-        const timer=setTimeout(()=>reject(new Error('地图加载超时，请点重试或刷新页面。')),20000);
+        // A tab opened in the background draws nothing until it is looked at: the wait starts over then.
+        let timer;const wait=()=>{timer=setTimeout(()=>{if(document.hidden)document.addEventListener('visibilitychange',wait,{once:true});else reject(new Error('地图加载超时，请点重试或刷新页面。'));},20000);};wait();
         this.map.on('complete',()=>{clearTimeout(timer);resolve();});
       });
       // The lines have their own canvas: the base map is drawn in grey (style.css), and a line drawn by the SDK would be too.
@@ -134,7 +135,12 @@ export class InteractiveMap {
     }
   }
   // Room kept free around the framed places, for their labels and the buttons on the right.
-  padding() {return this.small()?{top:44,bottom:34,left:40,right:58}:{top:72,bottom:64,left:84,right:92};}
+  padding() {
+    const pad=this.small()?{top:44,bottom:34,left:40,right:58}:{top:72,bottom:64,left:84,right:92},tool=document.querySelector('.map-toolbar')?.getBoundingClientRect();
+    // No place under the buttons: beside the list on a phone held sideways they are wider than the usual margin.
+    if(tool?.width)pad.right=Math.max(pad.right,Math.round(this.container.getBoundingClientRect().right-tool.left)+12);
+    return pad;
+  }
   fit() {
     if(!this.ready||!this.container.clientWidth||!this.container.clientHeight)return;
     const size=this.map.getSize();
