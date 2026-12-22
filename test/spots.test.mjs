@@ -221,6 +221,11 @@ test('a rail trip counts the middle riding time of the day, and says so',async()
   assert.deepEqual(asked,['乙东','乙南']);assert.equal(two.transit.typical,true);assert.equal(two.transit.seconds,1800+60*60+900);
   // The car is far ahead: the card shows the car, so nothing is paid for.
   asked.length=0;await evaluateSpot(fake({routes:()=>[train('G1',40)],drive:()=>({duration:1500})}),input,{...spot,location:'120.31,31.6'},{ride});assert.deepEqual(asked,[]);
+  // A slow bus after the train must not hide a train that is close to the car once a taxi replaces that bus (南浔古镇).
+  const slowBus=train('G1',40);slowBus.legs.at(-1).duration=4900;slowBus.duration+=4000;
+  const taxi=await evaluateSpot(fake({routes:()=>[slowBus],drive:from=>({duration:from.name==='乙东站'?1200:3600})}),input,{...spot,location:'120.5,31.6'},{ride});
+  assert.equal(asked.length,1);assert.equal(taxi.transit.via,'station');assert.equal(taxi.transit.typical,true);assert.equal(taxi.transit.seconds,1800+55*60+1200+600);
+  asked.length=0;
   const back=await returnLeg(fake({routes:()=>[train('G2',40)]}),input,{...spot,location:'120.31,31.6'},{ride});
   assert.equal(back.transit.typical,true);assert.equal(back.transit.seconds,1800+55*60+900);assert.equal(asked[0].date,input.returnAt.slice(0,10));
 });
