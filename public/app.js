@@ -610,11 +610,13 @@ function leaveNote(t,start,lead=0,from='出门'){
   const r=t?.routes?.[0],i=r?.timing?.kind==='clock'?r.legs.findIndex(l=>l.mode==='铁路'):-1;if(i<0)return null;
   const before=lead+r.legs.slice(0,i).reduce((n,l)=>n+(l.duration||0),0)+r.timing.waits[i],l=r.legs[i],dep=railClock(l).split('–')[0];
   const source=node('span',{},`这里按 ${l.name}${dep?`（${dep} 开）`:''}估算，高德只给出部分车次，更合适的班次请查 12306。`),slot=node('div',{class:'trains-slot'});
+  // Each lookup is paid for and every card is drawn with its details closed, so the lookup waits for showTrains.
   // One change of trains needs two timetables that fit together: leave that to 12306.
-  if(start&&!isRecording(state.session)&&r.legs.filter(v=>v.mode==='铁路').length===1)fillTrains(slot,source,l,start,before,from);
+  if(start&&!isRecording(state.session)&&r.legs.filter(v=>v.mode==='铁路').length===1)slot.fill=()=>fillTrains(slot,source,l,start,before,from);
   return node('div',{},node('p',{class:'subtext'},`开车前约 ${duration(before)}${from}。`,source),slot);
 }
 const trainJobs=new Map();
+function showTrains(details){for(const slot of details.querySelectorAll('.trains-slot')){const fill=slot.fill;slot.fill=null;fill?.();}}
 async function fillTrains(slot,source,leg,start,before,from){
   const [date,time]=start.split('T'),id=[leg.from,leg.to,date].join('|');
   slot.append(node('p',{class:'origin-searching'},icon('loader-circle'),'正在查当天车次…'));
@@ -683,14 +685,15 @@ function revealDetails(d){
   if(by>0)sc.scrollBy({top:by,behavior:reduced()?'auto':'smooth'});
 }
 async function fillReturn(i,details){
+  showTrains(details);
   const s=state.session,r=lastRound(s),x=r?.spots[i],slot=details.querySelector('.return-slot');if(!x?.leg||!slot)return;
-  if(x.back){slot.replaceChildren(returnNode(x.back,x));return;}
+  if(x.back){slot.replaceChildren(returnNode(x.back,x));showTrains(details);return;}
   if(state.savedRound===r||isRecording(s)){slot.replaceChildren(node('p',{class:'subtext'},'这次查询未记录返程。'));return;}
   slot.replaceChildren(node('p',{class:'origin-searching'},icon('loader-circle'),'正在查返程…'));
   try{
     if(!returnJobs.has(x)){const own=x.leg.transit?.station,st=own?{...own,citycode:own.citycode||x.spot.citycode,adcode:own.adcode||x.spot.adcode}:x.station;
       returnJobs.set(x,api('/api/leg/return',{input:s.input,spot:x.spot,station:st,strategy:x.leg.transit?.strategy||'8',via:x.leg.transit?.via||'direct',driveOnly:pick(s,x).mode==='drive'}).finally(()=>returnJobs.delete(x)));}
-    x.back=(await returnJobs.get(x)).back;slot.replaceChildren(returnNode(x.back,x));if(!state.busy)storeSession(s);
+    x.back=(await returnJobs.get(x)).back;slot.replaceChildren(returnNode(x.back,x));showTrains(details);if(!state.busy)storeSession(s);
   }catch(e){slot.replaceChildren(node('p',{class:'warning'},'返程没查到：'+e.message));if(e.code==='PROVIDER_LIMIT')providerLimitFeedback(e.message);}
 }
 // A drive card drives back (the car is at the place), so its return is one line. A transit card lists the taxi to the

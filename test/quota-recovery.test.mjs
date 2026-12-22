@@ -21,7 +21,7 @@ function page({code='PROVIDER_LIMIT',partial=false,planLimit=false}={}){
     feedback:(message,error,opts)=>{const e=$('#feedback');e.children=[];e.textContent=message;e.keep=opts?.keep;notes.push(message);},
     setBusy:on=>{state.busy=on;},startProgress(){},announce(){},isCompact:()=>false,
     updateAskOrigin(){},icon:()=>null,busyButton(){},renderSession(){},renderProgress(){},fitMap(){},liveMap(){},renderCard(){},
-    storeSession(){},hideResults(){},endProgress:(message,kind)=>{context.progress.final={message,kind};},
+    storeSession(){},hideResults(){},showTrains(){},endProgress:(message,kind)=>{context.progress.final={message,kind};},
     duration:()=>'',contrastOf:()=>false,sleep:async()=>{},
     currentPrefs:()=>s.prefs,travelDates:()=>({departure:'2026-12-12T08:00',returnAt:'2026-12-13T18:00'}),shortPlace:()=>'',
     api:async(path,body)=>{calls.push(path);

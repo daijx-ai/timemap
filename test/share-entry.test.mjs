@@ -55,7 +55,7 @@ test('all six recorded details work without a return lookup, including the over-
   for(const x of s.rounds[0].spots.slice(3))delete x.back;
   const ctx=vm.createContext({
     state:{session:s},lastRound:s=>s.rounds.at(-1),returnNode:()=> 'recorded',node:(tag,attrs,text)=>text,
-    icon:()=>null,pick:()=>({mode:'drive'}),api:path=>{calls.push(path);throw Error('unexpected request');},
+    icon:()=>null,showTrains(){},pick:()=>({mode:'drive'}),api:path=>{calls.push(path);throw Error('unexpected request');},
   });
   vm.runInContext(slice('const returnJobs=', '// A drive card drives back'),ctx);
   const rows=[];
