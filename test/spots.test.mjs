@@ -139,7 +139,7 @@ for(const code of ['NOT_CONFIGURED','PROVIDER_AUTH','PROVIDER_LIMIT'])test('spot
 test('evaluateSpot uses direct high-speed rail, the winning fare and one detail route',async()=>{
   const a=fake({routes:()=>[scheduled(1200,'1430','1450'),bus(5000),bus(6000),bus(7000)],drive:()=>({duration:8000,tolls:30,distance:40000})});
   const r=await evaluateSpot(a,input,spot);assert.equal(r.fastest,'transit');assert.equal(r.fastSeconds,3000);assert.equal(r.fits,true);assert.equal(r.spot,spot);assert.equal(r.straightKm,Math.round(distance(origin.location,spot.location)));
-  assert.deepEqual({...r.transit,routes:[]},{seconds:3000,bufferSeconds:1800,via:'direct',reference:true,rail:true,strategy:'8',station:null,railSeconds:null,railLeg:null,accessSeconds:null,toStationLegs:[],transferSeconds:null,transferPath:[],directSeconds:null,slow:false,trains:['G1'],fare:60,routes:[]});assert.equal(r.transit.routes.length,1);
+  assert.deepEqual({...r.transit,routes:[]},{seconds:3000,bufferSeconds:1800,via:'direct',reference:true,rail:true,typical:false,strategy:'8',station:null,railSeconds:null,railLeg:null,accessSeconds:null,toStationLegs:[],transferSeconds:null,transferPath:[],directSeconds:null,slow:false,trains:['G1'],fare:60,routes:[]});assert.equal(r.transit.routes.length,1);
   assert.deepEqual(r.drive,{seconds:8000,bufferSeconds:0,rawSeconds:8000,tolls:30,km:40,path:[]});
 });
 
@@ -201,10 +201,34 @@ test('evaluateSpot is sequential and stays below twelve calls even at the longes
   const r=await evaluateSpot(a,input,spot,{station});assert.equal(a.calls.filter(c=>c.kind==='transit').length,8);assert.equal(a.calls.filter(c=>c.kind==='drive').length,2);assert.equal(a.calls.length,10);assert.equal(r.transit.via,'station');
 });
 
+// AMap times about the fastest train of the day (25 station pairs, 2026-12-22); the trip counts what most trains take.
+test('a rail trip counts the middle riding time of the day, and says so',async()=>{
+  const train=(name,min,to='乙东')=>normalizeTransit({cost:{duration:min*60+1800+900},segments:[{railway:{trip:name,time:min*60,departure_stop:{name:'甲北',time:'0900'},arrival_stop:{name:to,location:'120.3 31.6',time:String(900+min).padStart(4,'0')}}},{bus:{buslines:[{name:'公交',duration:900}]}}]},0);
+  const asked=[],ride=async q=>{asked.push(q);return {minutes:55,count:30};};
+  const r=await evaluateSpot(fake({routes:()=>[train('G1',40)],drive:()=>({duration:9000,fetchedAt:'2026-12-22T11:37:00.000Z'})}),input,{...spot,location:'120.31,31.6'},{ride});
+  assert.deepEqual(asked,[{from:'甲北',to:'乙东',name:'G1',date:input.departure.slice(0,10)}]);
+  assert.equal(r.transit.typical,true);assert.equal(r.transit.seconds,1800+55*60+900);assert.deepEqual(r.transit.routes[0].timing.rides,[55*60,900]);
+  assert.equal(r.drive.at,'2026-12-22T11:37:00.000Z','the drive is timed with the traffic of that moment');
+  const none=await evaluateSpot(fake({routes:()=>[train('G1',40)]}),input,{...spot,location:'120.31,31.6'},{ride:async()=>null});
+  assert.equal(none.transit.typical,false);assert.equal(none.transit.seconds,1800+40*60+900);
+  // The fare of that one train gives way to what most trains ask, in the total as well.
+  const paid=normalizeTransit({cost:{duration:4000,transit_fee:'66'},segments:[{railway:{trip:'G1',time:2400,spaces:[{code:'火车二等座',cost:'62'}],departure_stop:{name:'甲北',time:'0900'},arrival_stop:{name:'乙东',location:'120.3 31.6',time:'0940'}}}]},0);
+  const fare=await evaluateSpot(fake({routes:()=>[paid]}),input,{...spot,location:'120.31,31.6'},{ride:async()=>({minutes:55,count:30,seat:'二等座',price:93})});
+  assert.equal(fare.transit.fare,97);assert.deepEqual(fare.transit.routes[0].legs[0].seat,{name:'二等座',price:93});
+  // Slowed down, the first train falls behind another station's: that one is checked too, and an unchecked third never wins.
+  asked.length=0;const by={乙东:80,乙南:60};
+  const two=await evaluateSpot(fake({routes:()=>[train('G1',40),train('G2',45,'乙南'),train('G3',50,'乙西')]}),input,{...spot,location:'120.31,31.6'},{ride:async q=>{asked.push(q.to);return {minutes:by[q.to],count:9};}});
+  assert.deepEqual(asked,['乙东','乙南']);assert.equal(two.transit.typical,true);assert.equal(two.transit.seconds,1800+60*60+900);
+  // The car is far ahead: the card shows the car, so nothing is paid for.
+  asked.length=0;await evaluateSpot(fake({routes:()=>[train('G1',40)],drive:()=>({duration:1500})}),input,{...spot,location:'120.31,31.6'},{ride});assert.deepEqual(asked,[]);
+  const back=await returnLeg(fake({routes:()=>[train('G2',40)]}),input,{...spot,location:'120.31,31.6'},{ride});
+  assert.equal(back.transit.typical,true);assert.equal(back.transit.seconds,1800+55*60+900);assert.equal(asked[0].date,input.returnAt.slice(0,10));
+});
+
 test('returnLeg tries return strategies and morning probe without rail in afternoon',async()=>{
   const a=fake({routes:()=>[bus(4000)]}),r=await returnLeg(a,input,spot,{strategy:'3'});
   assert.equal(a.calls.filter(c=>c.kind==='transit').length,4);assert.equal(a.calls[0].strategy,'3');assert.equal(a.calls[0].time,input.returnAt);assert.equal(a.calls[0].from,spot);assert.equal(a.calls[0].to,origin);
-  assert.deepEqual({...r.transit,routes:[]},{seconds:4000,bufferSeconds:0,transferSeconds:0,reference:false,rail:false,routes:[]});assert.equal(r.drive,null);
+  assert.deepEqual({...r.transit,routes:[]},{seconds:4000,bufferSeconds:0,transferSeconds:0,reference:false,rail:false,typical:false,routes:[]});assert.equal(r.drive,null);
 });
 
 test('returnLeg via station includes its transfer and a separate reverse driving query',async()=>{

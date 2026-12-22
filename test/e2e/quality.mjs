@@ -3,7 +3,7 @@
 import {readFileSync} from 'node:fs';
 import {checkRound} from '../quality-check.mjs';
 import * as format from '../../public/format.js';
-import {selectHero} from '../../lib/ai.mjs';
+import {selectHero} from '../../public/format.js';
 if(!process.argv.includes('--live')||typeof format.pickMode!=='function'){
  console.error('先合并包 2 的 pickMode 并启动已配置的本机服务，再执行 PORT=8787 node test/e2e/quality.mjs --live；会请求真实高德和 DeepSeek。未发出请求。');process.exitCode=2;
 }else{

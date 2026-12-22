@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {InteractiveMap,occlusion} from '../public/map.js';
+import {InteractiveMap,labelSpots,partway} from '../public/map.js';
 
 test('wheel input uses SDK zoom once per frame, respects units and loading state',t=>{
   const frames=[],listeners={};let zoom=8,calls=0,prevented=0;
@@ -20,103 +20,101 @@ test('wheel input uses SDK zoom once per frame, respects units and loading state
   wheel(-120);view.ready=false;flush();assert.equal(zoom,3);
 });
 
-// A fake page: element rects by selector, the compact media query, and an AMap stub that records setFitView.
-function page(t,{compact,map,els={},project=()=>({x:100,y:100})}){
-  const saved={document:globalThis.document,getComputedStyle:globalThis.getComputedStyle,matchMedia:globalThis.matchMedia,requestAnimationFrame:globalThis.requestAnimationFrame};
-  const classes=new Set();
-  const explore={classList:{add:c=>classes.add(c),remove:c=>classes.delete(c),contains:c=>classes.has(c)}};
-  const el=spec=>spec&&{hidden:false,textContent:spec.text??'',scrollTop:0,getBoundingClientRect:()=>{const r=typeof spec.rect==='function'?spec.rect(classes):spec.rect;return {...r,right:r.left+r.width,bottom:r.top+r.height};}};
-  const nodes=Object.fromEntries(Object.entries(els).map(([k,v])=>[k,el(v)]));
-  globalThis.document={querySelector:s=>s==='#explore'?explore:nodes[s]??null};
-  globalThis.getComputedStyle=()=>({display:'block',visibility:'visible'});
-  globalThis.matchMedia=()=>({matches:compact});
+// A map of a given size with an AMap stub that records setFitView; `at` gives each place's position in pixels.
+function page(t,{width,height,at={},buttons}){
+  const saved={document:globalThis.document,window:globalThis.window,requestAnimationFrame:globalThis.requestAnimationFrame};
+  const [left,top,right,bottom]=buttons||[];
+  globalThis.document={querySelector:s=>s==='.map-toolbar'&&buttons?{getBoundingClientRect:()=>({left,top,right,bottom,width:right-left})}:null};
+  globalThis.window={AMap:{Polyline:class{constructor(o){this.path=o.path;}}}};
   globalThis.requestAnimationFrame=()=>0;
   t.after(()=>{for(const [k,v] of Object.entries(saved)){if(v)globalThis[k]=v;else delete globalThis[k];}});
-  const rect={...map,right:map.left+map.width,bottom:map.top+map.height};
-  const view=new InteractiveMap({container:{clientWidth:map.width,clientHeight:map.height,addEventListener:()=>{},getBoundingClientRect:()=>rect}});
-  const fits=[];
+  const view=new InteractiveMap({container:{clientWidth:width,clientHeight:height,addEventListener:()=>{},getBoundingClientRect:()=>({left:0,top:0})}}),fits=[];
   view.ready=true;
-  view.map={getSize:()=>({width:map.width,height:map.height}),setFitView:(markers,immediately,padding,maxZoom)=>{assert.equal(immediately,true);fits.push({markers,padding,maxZoom});},lngLatToContainer:project,
-    getZoom:()=>7,setZoom:()=>{},setCenter:()=>{},containerToLngLat:p=>p};
-  return {view,fits,classes};
+  view.map={getSize:()=>({width,height}),setFitView:(items,immediately,padding,maxZoom)=>{assert.equal(immediately,true);fits.push({items,padding,maxZoom});},
+    lngLatToContainer:p=>{const [x,y]=at[p]||(Array.isArray(p)?p:[width/2,height/2]);return {x,y};},getZoom:()=>7,setZoom:()=>{},setCenter:()=>{},containerToLngLat:p=>p};
+  return {view,fits};
 }
-const marker=name=>({name,getPosition:()=>name,setzIndex:()=>{}});
+const marker=name=>({name,getPosition:()=>name});
 
-test('phone bottom sheet: top 56, sheet top + 8 below, waits for the SDK size, no clamp',t=>{
-  const {view,fits}=page(t,{compact:true,map:{left:0,top:64,width:390,height:780},els:{'#result-section':{rect:{left:0,top:334,width:390,height:510}}}});
-  view.markers=[marker('o'),marker('a')];view.latest={points:[{origin:true},{}]};
-  let native=300;view.map.getSize=()=>({width:390,height:native});
+test('the view waits for the SDK size, frames places within the limit, and keeps room for their labels',t=>{
+  const {view,fits}=page(t,{width:390,height:250});
+  view.markers=[marker('o'),marker('near'),marker('far')];view.latest={points:[{origin:true},{comparisonIndex:0},{comparisonIndex:1,dim:true}],opts:{}};
+  let native=200;view.map.getSize=()=>({width:390,height:native});
   view.fit();assert.equal(fits.length,0);
-  native=780;view.fit();
-  assert.deepEqual(fits[0].padding,[56,518,24,56]);assert.equal(fits[0].maxZoom,15);
+  native=250;view.fit();
+  assert.deepEqual(fits[0].items.map(m=>m.name),['o','near']);assert.equal(fits[0].maxZoom,15);
+  // [top, bottom, left, right]: a two-line label above, the buttons on the right.
+  assert.ok(fits[0].padding[0]>=40&&fits[0].padding[3]>=56,String(fits[0].padding));
 });
 
-test('a sheet that leaves under 120px of map lowers itself (.map-peek) and is measured again',t=>{
-  const {view,fits,classes}=page(t,{compact:true,map:{left:0,top:64,width:320,height:504},els:{'#result-section':{rect:c=>c.has('map-peek')?{left:0,top:341,width:320,height:227}:{left:0,top:227,width:320,height:341}}}});
-  view.markers=[marker('o'),marker('a')];view.latest={points:[{origin:true},{}]};
+test('when every place is over the limit the view still frames them instead of one dot',t=>{
+  const {view,fits}=page(t,{width:390,height:250});
+  view.markers=[marker('o'),marker('a'),marker('b')];view.latest={points:[{origin:true},{dim:true},{dim:true}],opts:{}};
   view.fit();
-  assert.ok(classes.has('map-peek'));assert.deepEqual(fits[0].padding,[56,235,24,56]);
+  assert.equal(fits[0].items.length,3);
 });
 
-test('side panel: left padding covers the panel plus half a label; places over the limit do not frame the view',t=>{
-  const {view,fits}=page(t,{compact:true,map:{left:0,top:48,width:844,height:342},els:{'#result-section':{rect:{left:0,top:48,width:354,height:342}}}});
-  view.markers=[marker('o'),marker('near'),marker('far')];view.latest={points:[{origin:true},{},{dim:true}]};
-  view.fit();
-  assert.deepEqual(fits[0].padding,[56,24,354+8+36,56]);
-  assert.deepEqual(fits[0].markers.map(m=>m.name),['o','near']);
-});
-
-test('desktop: top clears the top bar, right covers the floating panel without clamping, legend strip kept clear',t=>{
-  const {view,fits}=page(t,{compact:false,map:{left:352,top:72,width:578,height:628},els:{
-    '#result-section':{rect:{left:452,top:88,width:450,height:588}},
-    '.map-topbar':{rect:{left:372,top:96,width:540,height:38}},
-    '.map-legend':{text:'出发地',rect:{left:372,top:540,width:180,height:99}},
-  }});
-  view.markers=[marker('o'),marker('a')];view.latest={points:[{origin:true},{}]};
-  view.fit();
-  // right: 930-452+8+56 = 542; the old code clamped it to width-120 = 458, which put markers under the panel.
-  assert.deepEqual(fits[0].padding,[70,700-540+8,80,930-452+8+56]);
+test('opening a place frames the origin, that place and its whole route, over the limit or not',t=>{
+  const {view,fits}=page(t,{width:1100,height:800});
+  view.markers=[marker('o'),marker('a'),marker('b')];view.latest={points:[{origin:true},{comparisonIndex:0},{comparisonIndex:1,dim:true}],selected:1,opts:{frame:'route'}};
+  view.route=[[1,1],[2,2]];view.fit();
+  assert.deepEqual(fits[0].items.map(m=>m.name??'route'),['o','b','route']);
+  view.latest.opts.frame='all';fits.length=0;view.fit();
+  assert.deepEqual(fits[0].items.map(m=>m.name),['o','a']);
 });
 
 test('fit checks the result and fits again when a framed point is still outside the padding',t=>{
-  let call=0;
-  const {view,fits}=page(t,{compact:true,map:{left:0,top:64,width:390,height:780},els:{},project:()=>call++===0?{x:5,y:5}:{x:200,y:300}});
-  view.markers=[marker('o'),marker('a')];view.latest={points:[{origin:true},{}]};
+  const at={o:[5,5],a:[200,120]},{view}=page(t,{width:390,height:250,at});let calls=0;
+  view.markers=[marker('o'),marker('a')];view.latest={points:[{origin:true},{}],opts:{}};
+  view.map.setFitView=()=>{if(++calls===2)at.o=[100,120];};
   view.fit();
-  assert.equal(fits.length,2);
+  assert.equal(calls,2);
 });
 
 // Cloud check 2026-12-22 (no WebGL): the SDK rounds the zoom level but keeps the centre meant for the exact one.
-test('whole-level zoom: a framed point left under the sheet is brought back into view, one level out if needed',t=>{
-  for(const spread of [60,200]){
+test('whole-level zoom: a framed point left at the edge is brought back into view, one level out if needed',t=>{
+  for(const spread of [60,170]){
     const at={o:[0,0],a:[spread,spread/3]};let zoom=0,centre=[0,0];
-    const {view}=page(t,{compact:true,map:{left:0,top:64,width:390,height:780},els:{'#result-section':{rect:{left:0,top:334,width:390,height:510}}},
-      project:n=>({x:195+(at[n][0]-centre[0])*2**zoom,y:390+(at[n][1]-centre[1])*2**zoom})});
-    view.map.setFitView=()=>{zoom=1;centre=[spread/2,spread/6-100];};
+    const {view}=page(t,{width:390,height:250});
+    view.map.lngLatToContainer=n=>({x:195+(at[n][0]-centre[0])*2**zoom,y:125+(at[n][1]-centre[1])*2**zoom});
+    view.map.setFitView=()=>{zoom=1;centre=[spread/2,spread/6-60];};
     view.map.getZoom=()=>zoom+7;view.map.setZoom=z=>{zoom=z-7;};view.map.setCenter=c=>{centre=c;};
-    view.map.containerToLngLat=([x,y])=>[centre[0]+(x-195)/2**zoom,centre[1]+(y-390)/2**zoom];
-    view.markers=[marker('o'),marker('a')];view.latest={points:[{origin:true},{}]};
+    view.map.containerToLngLat=([x,y])=>[centre[0]+(x-195)/2**zoom,centre[1]+(y-125)/2**zoom];
+    view.markers=[marker('o'),marker('a')];view.latest={points:[{origin:true},{}],opts:{}};
     view.fit();
-    for(const n of ['o','a']){const p=view.map.lngLatToContainer(n);assert.ok(p.x>=22&&p.x<=336&&p.y>=54&&p.y<=264,`${spread} ${n} ${p.x},${p.y}`);}
+    const pad=view.padding();
+    for(const n of ['o','a']){const p=view.map.lngLatToContainer(n);assert.ok(p.x>=pad.left-2&&p.x<=390-pad.right+2&&p.y>=pad.top-2&&p.y<=250-pad.bottom+2,`${spread} ${n} ${p.x},${p.y}`);}
     assert.equal(zoom,spread===60?1:0);
   }
 });
 
-test('when every place is over the limit the view still frames them instead of one dot',t=>{
-  const {view,fits}=page(t,{compact:true,map:{left:0,top:64,width:390,height:780},els:{}});
-  view.markers=[marker('o'),marker('a'),marker('b')];view.latest={points:[{origin:true},{dim:true},{dim:true}]};
-  view.fit();
-  assert.equal(fits[0].markers.length,3);
+// ---- labels ----
+function labels(t,{width=600,height=400,places,buttons,route=[]}){
+  const at=Object.fromEntries(places.map(p=>[p.name,p.at])),{view}=page(t,{width,height,at,buttons});
+  view.pins=places.map((p,index)=>{const classes=new Set(),label={offsetWidth:p.w??70,offsetHeight:32,style:{}};
+    return {el:{classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)}},classes,label,marker:marker(p.name),index,origin:!!p.origin,rank:p.rank??2};});
+  view.route=route;view.declutter();
+  return view.pins.map((pin,i)=>{const [x,y]=places[i].at,l=x-6+parseFloat(pin.label.style.left),top=y-6+parseFloat(pin.label.style.top);return {quiet:pin.classes.has('quiet'),box:[l,top,l+pin.label.offsetWidth,top+32]};});
+}
+const overlap=(a,b)=>a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1];
+test('labels move to another side instead of covering each other, a square, a button or the edge',t=>{
+  const places=[{name:'o',at:[300,200],origin:true,rank:1},{name:'a',at:[300,170]},{name:'b',at:[330,185]},{name:'c',at:[8,200]},{name:'d',at:[560,90]}],buttons=[540,0,600,60];
+  const out=labels(t,{places,buttons});
+  assert.deepEqual(out.map(o=>o.quiet),places.map(()=>false));
+  for(const [i,o] of out.entries()){
+    assert.ok(o.box[0]>=4&&o.box[1]>=4&&o.box[2]<=596&&o.box[3]<=396,`${places[i].name} ${o.box}`);
+    assert.ok(!overlap(o.box,buttons),places[i].name);
+    for(const [j,p] of out.entries())if(i!==j){assert.ok(!overlap(o.box,p.box),`${places[i].name}/${places[j].name}`);const [x,y]=places[j].at;assert.ok(!overlap(o.box,[x-6,y-6,x+6,y+6]),`${places[i].name} over ${places[j].name}`);}
+  }
 });
-
-test('occlusion picks the side by the panel position',t=>{
-  const saved=globalThis.getComputedStyle;globalThis.getComputedStyle=()=>({display:'block',visibility:'visible'});
-  t.after(()=>{if(saved)globalThis.getComputedStyle=saved;else delete globalThis.getComputedStyle;});
-  const map={left:0,top:0,width:800,height:600,right:800,bottom:600};
-  const box=(left,top,width,height)=>({hidden:false,getBoundingClientRect:()=>({left,top,width,height,right:left+width,bottom:top+height})});
-  assert.deepEqual(occlusion(box(0,400,800,200),map),{side:'bottom',amount:200});
-  assert.deepEqual(occlusion(box(0,0,300,600),map),{side:'left',amount:300});
-  assert.deepEqual(occlusion(box(500,20,280,560),map),{side:'right',amount:300});
-  assert.equal(occlusion({hidden:true},map),null);
-  assert.equal(occlusion(box(900,0,100,100),map),null);
+test('where nothing is free the opened place keeps its label and the ones over the limit leave a square',t=>{
+  const crowd=[];for(let x=-40;x<=40;x+=20)for(let y=-40;y<=40;y+=20)if(x||y)crowd.push({name:`${x},${y}`,at:[300+x,200+y],rank:3});
+  const out=labels(t,{places:[{name:'sel',at:[300,200],rank:0},...crowd]});
+  assert.equal(out[0].quiet,false);assert.ok(out.some(o=>o.quiet));
 });
+test('the label of the opened place stays off its route when another side is free',t=>{
+  const [o]=labels(t,{places:[{name:'a',at:[300,200],rank:0}],route:[[300,60],[300,200]]});
+  assert.ok(o.box[0]>300||o.box[2]<300||o.box[1]>=200,String(o.box));
+});
+test('a line grows from its start',()=>assert.deepEqual(partway([0,0],[10,4],.5),[[0,0],[5,2]]));
+test('a label stands close to its square on every side',()=>{for(const [x,y] of labelSpots(80,32))assert.ok(x<=14&&x+80>=-14&&y<=14&&y+32>=-14,`${x},${y}`);});

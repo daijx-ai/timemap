@@ -93,12 +93,12 @@ test('浏览器里存着的旧结果按新算法更正，重复打开不再变�
 });
 
 const record=name=>example.rounds[0].spots.find(x=>x.spot.name===name);
-test('西安示例：每张卡片都能从保存的分段算回同一个时间，5 个在 3 小时内',async()=>{
-  const {spots}=example.rounds[0],now={...example.input,...input,departure:example.input.departure,returnAt:example.input.returnAt,maxHours:3};
-  assert.equal(spots.filter(x=>x.leg.fits).length,5);
+test('西安示例：每张卡片都能从保存的分段算回同一个时间，6 个都在 4 小时内',async()=>{
+  const {spots}=example.rounds[0],now={...example.input,...input,departure:example.input.departure,returnAt:example.input.returnAt,maxHours:4};
+  assert.equal(spots.filter(x=>x.leg.fits).length,6);
   for(const x of spots){
     const t=x.leg.transit,again=structuredClone(x);
-    assert.equal(refreshRecordedTrip(again,now,3),false,x.spot.name);
+    assert.equal(refreshRecordedTrip(again,now,4),false,x.spot.name);
     const out=await evaluateSpot(provider(t.routes,from=>t.station&&from.name===t.station.name?{duration:t.transferSeconds-600}:{duration:x.leg.drive.seconds}),now,x.spot);
     assert.equal(out.fastSeconds,x.leg.fastSeconds,x.spot.name);
     assert.equal(out.fits,x.leg.fits,x.spot.name);
@@ -111,19 +111,19 @@ test('西安示例：每张卡片都能从保存的分段算回同一个时间�
 
 test('首页、图示和使用说明与西安示例的门到门时间一致',async()=>{
   const {readFileSync}=await import('node:fs');
-  const read=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8').replaceAll(' ','');
+  const read=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8').replace(file.endsWith('.html')?/<[^>]+>/g:'','').replaceAll(' ','');
   const near=record('龙门石窟').leg.fastSeconds,far=record('麦积山石窟').leg.fastSeconds;
-  assert.ok(near<=3*3600&&far>3*3600&&record('麦积山石窟').leg.straightKm<record('龙门石窟').leg.straightKm);
+  assert.ok(near<far&&far<=4*3600&&record('麦积山石窟').leg.straightKm<record('龙门石窟').leg.straightKm);
   for(const file of ['README.md','xian.svg','public/index.html']){
     const text=read(file);
     assert.ok(text.includes(duration(near)),file);
-    assert.doesNotMatch(text,/2小时55分|4小时3分|08:00出发|武当山/,file);
+    assert.doesNotMatch(text,/2小时5[57]分|3小时22分|4小时3分|08:00出发|武当山/,file);
   }
   for(const file of ['README.md','xian.svg'])assert.ok(read(file).includes(duration(far)),file);
   // Live check 2026-12-22: the opening note still named the previous record's day after the example was replaced.
   const day=example.id.match(/\d{4}-\d\d-\d\d$/)[0];
   for(const file of ['README.md','xian.svg','public/index.html','public/app.js']){
-    const named=[...read(file).matchAll(/(\d{4}-\d\d-\d\d)(?:历史记录|的?高德(?:路线)?记录)/g)].map(m=>m[1]);
+    const named=[...read(file).matchAll(/(\d{4}-\d\d-\d\d)(?:历史记录|的?高德(?:路线)?记录|查好的例子|查的)/g)].map(m=>m[1]);
     assert.ok(named.length,file);assert.deepEqual([...new Set(named)],[day],`${file}：示例日期要和 xian.json 一致`);
   }
   assert.deepEqual([...read('xian.svg').matchAll(/M206(?:144|239)h([\d.]+)/g)].map(m=>m[1]),[near,far].map(n=>(524*n/14400).toFixed(2)));

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import {Trains,parseTrains} from '../lib/trains.mjs';
 import {createHandler} from '../lib/app.mjs';
-import {catchable} from '../public/timing.js';
+import {catchable,typicalRide} from '../public/timing.js';
 // Invented trains only: VariFlight's terms do not allow publishing its data (see lib/trains.mjs).
 const now=()=>Date.parse('2026-12-22T12:00:00+08:00');
 const T=(name,depart,arrive,from='甲北',to='乙东')=>({name,from,to,depart,arrive,minutes:60,price:100});
@@ -15,10 +15,13 @@ test('only trains between the two timed stations that can still be reached are l
   const r=catchable(all,leg,541);
   assert.deepEqual(r.shown.map(t=>t.name),['G5','G9']);assert.equal(r.count,2);assert.equal(r.last.name,'G9');
   assert.deepEqual(catchable(all,leg,541,1).shown.map(t=>t.name),['G5']);assert.equal(catchable(all,leg,541,1).count,2);
-  assert.deepEqual(catchable(all,leg,1100),{shown:[],count:0,last:all[0],typical:60});
-  assert.equal(catchable([...all,{...T('G2','06:00','08:00'),minutes:90},{...T('G8','07:00','09:00'),minutes:95},{...T('G0','07:30','09:00'),minutes:80}],leg,541).typical,80);
+  assert.deepEqual(catchable(all,leg,1100),{shown:[],count:0,last:all[0]});
+  assert.deepEqual(typicalRide([...all,{...T('G2','06:00','08:00'),minutes:90},{...T('G8','07:00','09:00'),minutes:95},{...T('G0','07:30','09:00'),minutes:80}],leg),{minutes:80,count:6});
+  assert.equal(typicalRide([],leg),null);
+  const paid=(name,depart,price,seat='二等座')=>({...T(name,depart,'12:00'),price,seat});
+  assert.deepEqual(typicalRide([paid('G2','06:00',62),paid('G4','07:00',93),paid('G6','08:00',93),paid('G8','09:00',300,'商务座')],leg),{minutes:60,count:4,seat:'二等座',price:93},'the fare most trains ask, of the same seat');
   assert.deepEqual(catchable(all,{...leg,name:'K1'},560).shown.map(t=>t.name),['K7','G9'],'a slow train as the example allows every kind');
-  assert.deepEqual(catchable([],leg,0),{shown:[],count:0,last:null,typical:null});
+  assert.deepEqual(catchable([],leg,0),{shown:[],count:0,last:null});
 });
 test('a train search needs two station names and a day on sale; nothing else reaches the paid service',()=>{
   const t=new Trains({getKey:()=>'k',now});
@@ -69,4 +72,17 @@ test('drawing a card asks for no trains; opening its details asks once',async()=
   ctx.leaveNote(transit,'2026-12-26T08:00');assert.deepEqual(calls,[]);
   ctx.showTrains(details);ctx.showTrains(details);await new Promise(setImmediate);
   assert.deepEqual(calls,[['/api/trains','甲北站','乙东站','2026-12-26']]);assert.equal(slots[0].children[1].tag,'ul');
+});
+
+test('the riding time of a pair of stations is paid for once, whatever the date, and never fails a trip',async()=>{
+  const calls=[],answer={data:{code:0,data:[50,60,70].map((m,i)=>({trainNumber:'G'+i,fromStation:'甲北',toStation:'乙东',fromTime:'09:0'+i,toTime:'10:00',useTime:m,seatLists:[]}))}};
+  const t=new Trains({getKey:()=>'k',now,fetcher:async(u,o)=>{calls.push(JSON.parse(o.body).params);return {ok:true,json:async()=>answer};}});
+  assert.deepEqual(await t.ride({from:'甲北',to:'乙东',name:'G1',date:'2026-12-26'}),{minutes:60,count:3});
+  await t.ride({from:'甲北',to:'乙东',name:'G9',date:'2026-12-29'});
+  assert.equal((await t.find(t.query({from:'甲北',to:'乙东',date:'2026-12-26'}))).length,3);
+  assert.equal(calls.length,1,'the list the visitor opens is the one already paid for');
+  // Too far ahead for a timetable: the same weekday that is already on sale.
+  await t.ride({from:'甲北',to:'丙南',name:'G1',date:'2027-01-23'});assert.equal(calls[1].date,'2027-01-02');
+  assert.equal(await new Trains({getKey:()=>'',now}).ride({from:'甲北',to:'乙东',name:'G1',date:'2026-12-26'}),null);
+  assert.equal(await t.ride({from:'x',to:'乙东',name:'G1',date:'2026-12-26'}),null);
 });

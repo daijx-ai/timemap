@@ -35,10 +35,17 @@ test('the data notes say where the weather comes from in plain words',()=>{
   const html=read('index.html');
   assert.ok(html.includes('天气来自高德，只有 4 天内的预报；出发日更远时，先显示最近几天的预报。'),'weather note');
 });
-// map.js draws public transport solid, rail (reference) dashed and driving dotted: the key names them that way.
-test('the line key names the three line styles as a visitor knows them',()=>{
-  const key=read('index.html').match(/<span class="line-key">([\s\S]*?)<\/span><\/div>/)?.[1]||'';
-  assert.deepEqual([...key.matchAll(/<i class="lk (\w+)"><\/i>([^<]+)/g)].map(m=>`${m[1]}:${m[2]}`),['solid:公共交通','dash:高铁火车','dot:自驾']);
+// The page draws three icons; the file ships those and no others.
+test('every icon the page draws is in icons.svg, and nothing else is',()=>{
+  const used=new Set([...(read('index.html')+read('app.js')).matchAll(/icons\.svg#([\w-]+)/g)].map(m=>m[1]));
+  assert.deepEqual([...read('icons.svg').matchAll(/<symbol id="([\w-]+)"/g)].map(m=>m[1]).sort(),[...used].sort());
+});
+// 0.11 rebuilt the page: a leftover $('#old') throws on load and stops everything after it.
+test('every id the scripts look up exists in index.html or is built by app.js',()=>{
+  const html=read('index.html'),app=read('app.js'),ids=new Set([...(html+app).matchAll(/\bid[=:]\s*["']([\w-]+)["']/g)].map(m=>m[1]));
+  const asked=[...(app+read('map.js')).matchAll(/(?:\$|querySelector)\('#([\w-]+)/g)].map(m=>m[1]).filter(id=>id!=='spot-');
+  assert.ok(asked.length>40);
+  assert.deepEqual([...new Set(asked)].filter(id=>!ids.has(id)),[],'in app.js or map.js but not on the page');
 });
 
 // The page builds its own query input for "已经想好去哪" (point to point); without prefer the server cannot keep a

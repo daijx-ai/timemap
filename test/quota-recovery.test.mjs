@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {pickMode} from '../public/format.js';
+import {pickMode,about,partOf} from '../public/format.js';
 
 // Run the page's real async handlers with a tiny DOM and fail-closed fake API. The map and rendering are
 // irrelevant here: check that each failed operation returns a usable recovery action and keeps checked routes.
@@ -15,12 +15,12 @@ function page({code='PROVIDER_LIMIT',partial=false,planLimit=false}={}){
   const el=()=>({children:[],hidden:false,textContent:'',classList:{add(){},remove(){},toggle(){}},append(...v){this.children.push(...v);},replaceChildren(...v){this.children=v;}});
   const $=s=>{if(!elements.has(s))elements.set(s,el());return elements.get(s);};
   const s={id:'isolated',origin:scenario.origin,prefs:scenario.prefs,rounds:[],liked:[],rejected:[]};
-  const state={session:s,origin:s.origin,busy:false,selected:null};
-  const context=vm.createContext({state,progress:{},pickMode,Date,Math,Promise,Map,WeakMap,clearInterval,crypto,
+  const state={session:s,origin:s.origin,busy:false,selected:null,map:{frame:'all'}};
+  const context=vm.createContext({state,progress:{},pickMode,about,partOf,Date,Math,Promise,Map,WeakMap,clearInterval,crypto,
     $,node:(tag,attrs,...children)=>({tag,attrs,children}),openExample(){},showExample(){},
-    feedback:(message,error,opts)=>{const e=$('#feedback');e.children=[];e.textContent=message;e.keep=opts?.keep;notes.push(message);},
-    setBusy:on=>{state.busy=on;},startProgress(){},announce(){},isCompact:()=>false,
-    updateAskOrigin(){},icon:()=>null,busyButton(){},renderSession(){},renderProgress(){},fitMap(){},liveMap(){},renderCard(){},
+    feedback:(message,error)=>{const e=$('#feedback');e.children=[];e.textContent=message;e.error=error;notes.push(message);},
+    setBusy:on=>{state.busy=on;},startProgress(){},announce(){},sideTop(){},updateSend(){},openBest(){},
+    updateAskOrigin(){},renderSession(){},renderProgress(){},fitMap(){},liveMap(){},renderCard(){},
     storeSession(){},hideResults(){},showTrains(){},endProgress:(message,kind)=>{context.progress.final={message,kind};},
     duration:()=>'',contrastOf:()=>false,sleep:async()=>{},
     currentPrefs:()=>s.prefs,travelDates:()=>({departure:'2026-12-12T08:00',returnAt:'2026-12-13T18:00'}),shortPlace:()=>'',
@@ -33,7 +33,7 @@ function page({code='PROVIDER_LIMIT',partial=false,planLimit=false}={}){
       throw Error('unmocked API: '+path);
     },
   });
-  const recovery=section('function exampleButton','function mapMode');
+  const recovery=section('function exampleButton','// Only hides the notice');
   const rounds=section('const FATAL=', '// ---------- results ----------');
   const retry=section('async function retrySpot(', 'function renderNextRound(');
   const direct=section('async function lookDirect(', '// ---------- saved ----------');
@@ -41,7 +41,7 @@ function page({code='PROVIDER_LIMIT',partial=false,planLimit=false}={}){
   vm.runInContext(recovery+rounds+retry+direct+back,context);
   return {context,state,s,calls,$,notes};
 }
-function recoveryShown(p){const f=p.$('#feedback');assert.match(f.textContent,/额度或频率受限/);assert.equal(f.keep,true);assert.ok(f.children.some(x=>x?.tag==='button'&&x.children.includes('看这次实测')));}
+function recoveryShown(p){const f=p.$('#feedback');assert.match(f.textContent,/额度或频率受限/);assert.equal(f.error,true,'an error stays until the next message');assert.ok(f.children.some(x=>x?.tag==='button'&&x.children.includes('看这个例子')));}
 
 test('planning quota offers the recording before there are any route cards',async()=>{
   const p=page({planLimit:true});await p.context.runRound({});recoveryShown(p);
