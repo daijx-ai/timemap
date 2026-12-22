@@ -1,6 +1,6 @@
 // Drives the live site for the contest recording; ffmpeg records the screen. Captions and the pointer are drawn on the page.
 import {chromium} from 'playwright';import fs from 'node:fs';
-const gl=()=>{ // AMap refuses the software WebGL of a CI machine and would draw its old low-detail map
+const gl=()=>{ window.forceWebGL=true; // AMap draws with WebGL on Windows, macOS, iOS and Android only; this is its own switch for a Linux CI machine
   const get=HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext=function(type,o){return get.call(this,type,/webgl/.test(type)?{...o,failIfMajorPerformanceCaveat:false}:o);};
   for(const C of [self.WebGLRenderingContext,self.WebGL2RenderingContext]){if(!C)continue;const par=C.prototype.getParameter;C.prototype.getParameter=function(p){return p===37446?'ANGLE (Apple, Apple M2, OpenGL 4.1)':p===37445?'Google Inc. (Apple)':par.call(this,p);};}
