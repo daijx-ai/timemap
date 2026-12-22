@@ -72,6 +72,9 @@ test('drawing a card asks for no trains; opening its details asks once',async()=
   ctx.leaveNote(transit,'2026-12-26T08:00');assert.deepEqual(calls,[]);
   ctx.showTrains(details);ctx.showTrains(details);await new Promise(setImmediate);
   assert.deepEqual(calls,[['/api/trains','甲北站','乙东站','2026-12-26']]);assert.equal(slots[0].children[1].tag,'ul');
+  // No answer (the service is down or the day's lookups are used up): the visitor is sent to 12306 once, never left with a blank.
+  const said=async typical=>{slots.length=0;const n=ctx.leaveNote({...transit,typical},'2026-12-26T08:00');ctx.showTrains(details);await new Promise(setImmediate);return JSON.stringify(n).match(/班次请查 12306/g)?.length;};
+  for(const answer of [async()=>{throw new Error('down');},async()=>({trains:[]})]){ctx.api=answer;vm.runInContext('trainJobs.clear()',ctx);assert.equal(await said(true),1);vm.runInContext('trainJobs.clear()',ctx);assert.equal(await said(false),1);}
 });
 
 test('the riding time of a pair of stations is paid for once, whatever the date, and never fails a trip',async()=>{

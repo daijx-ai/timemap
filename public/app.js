@@ -1,7 +1,7 @@
-import {refreshRecordedTrip,catchable} from './timing.js?v=0.11.1';
-import {InteractiveMap} from './map.js?v=0.11.1';
-import {duration,about,partOf,fitsWithin,contrastOf,pickMode,isSlow,selectHero} from './format.js?v=0.11.1';
-import {examplesFor} from './examples.js?v=0.11.1';
+import {refreshRecordedTrip,catchable} from './timing.js?v=0.11.2';
+import {InteractiveMap} from './map.js?v=0.11.2';
+import {duration,about,partOf,fitsWithin,contrastOf,pickMode,isSlow,selectHero} from './format.js?v=0.11.2';
+import {examplesFor} from './examples.js?v=0.11.2';
 const $=s=>document.querySelector(s);
 // Portrait phones: the map sits above the list. Everywhere else the list is a column beside the map. Same test as style.css.
 const STACK_MQ='(max-width:760px) and (min-height:501px), (max-width:760px) and (orientation:portrait)';const isStack=()=>matchMedia(STACK_MQ).matches;
@@ -637,7 +637,7 @@ function leaveNote(t,start,lead=0,from='出门'){
   const source=node('span',{},t.typical?'':'这里按较快的车次算，多数车会更久，班次请查 12306。'),slot=node('div',{class:'trains-slot'});
   // Each lookup is paid for and every card is drawn with its details closed, so the lookup waits for showTrains.
   // One change of trains needs two timetables that fit together: leave that to 12306.
-  if(start&&!isRecording(state.session)&&oneTrain(r))slot.fill=()=>fillTrains(slot,l,start,before,from);
+  if(start&&!isRecording(state.session)&&oneTrain(r))slot.fill=()=>fillTrains(slot,l,start,before,from,t.typical);
   // Rounded up to five minutes: "1 小时 1 分" claims more than anyone knows about a trip to the station.
   return node('div',{},node('p',{class:'subtext'},`发车前约 ${duration(Math.ceil(before/300)*300)}${from}。`,source),slot);
 }
@@ -646,20 +646,22 @@ const oneTrain=r=>r?.legs?.filter(v=>v.mode==='铁路').length===1;
 function listsTrains(s,x,p){const r=x.leg?.transit?.routes?.[0];return p.mode==='transit'&&!isRecording(s)&&r?.timing?.kind==='clock'&&oneTrain(r);}
 const trainJobs=new Map();
 function showTrains(details){for(const slot of details.querySelectorAll('.trains-slot')){const fill=slot.fill;slot.fill=null;fill?.();}}
-async function fillTrains(slot,leg,start,before,from){
+async function fillTrains(slot,leg,start,before,from,typical){
+  // Without the day's trains the place says so, unless the line above already points to 12306 (leaveNote).
+  const none=()=>slot.replaceChildren(...(typical?[node('p',{class:'subtext'},'当天车次没有查到，班次请查 12306。')]:[]));
   const [date,time]=start.split('T'),id=[leg.from,leg.to,date].join('|');
   slot.append(node('p',{class:'waiting'},'正在查当天车次…'));
   try{
     if(!trainJobs.has(id))trainJobs.set(id,api('/api/trains',{from:leg.from,to:leg.to,date}));
     const {trains}=await trainJobs.get(id),earliest=time.slice(0,2)*60+ +time.slice(3,5)+Math.ceil(before/60);
     const {shown,count,last}=catchable(trains,leg,earliest);
-    if(!last){slot.replaceChildren();return;}
+    if(!last){none();return;}
     if(!shown.length){slot.replaceChildren(node('p',{class:'warning'},`${time} ${from}，赶不上当天最后一趟 ${last.name}（${last.depart} 开）。`));return;}
     // The seat is named once when every row has the same one: a 320 px phone has no room for it on each line.
     const seat=shown.every(v=>v.price&&v.seat===shown[0].seat)?shown[0].seat:'';
     slot.replaceChildren(node('p',{class:'subtext'},`${time} ${from}，当天赶得上 ${count} 趟${count>shown.length?`，最早的 ${shown.length} 趟`:''}${seat?`（${seat}票价）`:''}：`),
       node('ul',{class:'trains'},...shown.map(v=>node('li',{},node('strong',{},`${v.depart}–${v.arrive}`),node('span',{},v.name),node('span',{},duration(v.minutes*60)),node('span',{},v.price?`${seat?'':v.seat+' '}${money(v.price)}`:'')))));
-  }catch{trainJobs.delete(id);slot.replaceChildren();}
+  }catch{trainJobs.delete(id);none();}
 }
 const ROUGH_TEXT='高德给的路线很慢，可能要绕山路或坐船，时间仅供参考，出发前请自己核实';
 function outboundNode(x,p){
@@ -889,7 +891,7 @@ async function openExample(){
   // Do not let a pending keystroke send a search or replace the recording after the switch.
   state.searchSeq.origin++;state.searchSeq.direct++;
   try{
-    const response=await fetch('/examples/xian.json?v=0.11.1');
+    const response=await fetch('/examples/xian.json?v=0.11.2');
     if(!response.ok)throw new Error('example unavailable');
     const s=await response.json();
     if(load!==exampleLoad)return null;
