@@ -10,11 +10,11 @@ const gl=()=>{ window.forceWebGL=true; // AMap draws with WebGL on Windows, macO
 const ready=async p=>{await p.waitForSelector('#map-sdk .pin',{timeout:90000});await p.waitForFunction(()=>[...document.querySelectorAll('.spot-card img')].every(i=>!i.offsetParent||i.complete&&i.naturalWidth),null,{timeout:60000}).catch(()=>console.log('照片未全部加载'));await p.waitForTimeout(12000);};
 const shot=(p,n)=>p.screenshot({path:out+n+'.jpg',type:'jpeg',quality:88});
 {const c=await b.newContext({viewport:{width:1440,height:900},deviceScaleFactor:2,locale:'zh-CN'});await c.addInitScript(gl);const p=await c.newPage();p.setDefaultTimeout(90000);
-await p.goto(U+'#xian');await ready(p);await shot(p,'desktop-top');
-await p.evaluate(()=>document.querySelector('[data-key="龙门石窟"]').scrollIntoView({block:'center'}));await p.waitForTimeout(6000);await shot(p,'desktop-results');
-await p.evaluate(()=>document.querySelector('[data-key="龙门石窟"] .how > summary').click());await p.waitForTimeout(8000);
-await p.evaluate(()=>{const c=document.querySelector('[data-key="龙门石窟"]'),sc=[document.querySelector('#results'),document.querySelector('.result-panel')].find(e=>e.scrollHeight>e.clientHeight+4&&/auto|scroll/.test(getComputedStyle(e).overflowY)),h=sc.querySelector(':scope>.results-heading')?.offsetHeight||0;sc.scrollTop+=c.querySelector('.how').getBoundingClientRect().top-sc.getBoundingClientRect().top-h-12;});
-await p.waitForTimeout(6000);await shot(p,'desktop-how');}
+await p.goto(U+'#xian');await ready(p);await shot(p,'desktop-results');
+await p.evaluate(()=>document.querySelector('[data-key="龙门石窟"] .how > summary').click());await p.waitForTimeout(3000);
+await p.evaluate(()=>{const c=document.querySelector('[data-key="龙门石窟"]'),sc=document.querySelector('#side');sc.scrollTop+=c.getBoundingClientRect().top-sc.getBoundingClientRect().top;});
+await p.waitForTimeout(5000);await shot(p,'desktop-how');await p.close();
+const h=await c.newPage();h.setDefaultTimeout(90000);await h.goto(U);await h.waitForTimeout(12000);await shot(h,'desktop-home');}
 {const c=await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:2,locale:'zh-CN'});await c.addInitScript(gl);let p=await c.newPage();p.setDefaultTimeout(90000);
 await p.goto(U);await p.waitForTimeout(9000);await shot(p,'mobile-open');await p.close();p=await c.newPage();p.setDefaultTimeout(90000);await p.goto(U+'#xian');await ready(p);await shot(p,'mobile-results');}
 await b.close();console.log('shots ok');
