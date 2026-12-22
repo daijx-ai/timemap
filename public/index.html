@@ -13,7 +13,7 @@
 <section data-panel="origin" aria-label="选择出发地">
 <div id="origin-alert" class="notice" role="alert" hidden></div>
 <div id="ask-origin-results" class="found" role="listbox" aria-label="搜索结果"></div>
-<div class="quick"><button type="button" id="ask-locate">用当前位置</button><button type="button" id="ask-mappick">在地图上点</button><div class="cities" role="group" aria-label="常用出发城市"><button type="button" data-city="北京" data-loc="116.419216,39.908756">北京</button><button type="button" data-city="上海" data-loc="121.475108,31.232687">上海</button><button type="button" data-city="广州" data-loc="113.264385,23.129112">广州</button><button type="button" data-city="深圳" data-loc="114.057868,22.543099">深圳</button><button type="button" data-city="杭州" data-loc="120.15507,30.274085">杭州</button><button type="button" data-city="成都" data-loc="104.065891,30.657141">成都</button></div></div>
+<div class="quick"><p class="hint">输入城市、车站或小区，也可以选：</p><button type="button" id="ask-locate">用当前位置</button><button type="button" id="ask-mappick">在地图上点</button><div class="cities" role="group" aria-label="常用出发城市"><button type="button" data-city="北京" data-loc="116.419216,39.908756">北京</button><button type="button" data-city="上海" data-loc="121.475108,31.232687">上海</button><button type="button" data-city="广州" data-loc="113.264385,23.129112">广州</button><button type="button" data-city="深圳" data-loc="114.057868,22.543099">深圳</button><button type="button" data-city="杭州" data-loc="120.15507,30.274085">杭州</button><button type="button" data-city="成都" data-loc="104.065891,30.657141">成都</button></div></div>
 </section>
 <section data-panel="days" aria-label="玩几天" hidden><div class="seg" data-group="days" role="group" aria-label="玩几天"><button type="button" data-v="day" aria-pressed="false">当天往返</button><button type="button" data-v="weekend" aria-pressed="true">周末两天</button><button type="button" data-v="short" aria-pressed="false">3–4 天</button><button type="button" data-v="long" aria-pressed="false">5–7 天</button></div></section>
 <section data-panel="hours" aria-label="单程最多几小时" hidden><div class="seg" data-group="hours" role="group" aria-label="单程最多几小时"><button type="button" data-v="2" aria-pressed="false">2 小时</button><button type="button" data-v="3" aria-pressed="true">3 小时</button><button type="button" data-v="4" aria-pressed="false">4 小时</button><button type="button" data-v="5" aria-pressed="false">5 小时</button></div><p class="hint">从出门算到景点门口，包括去车站和等车。</p></section>
@@ -24,16 +24,16 @@
 <button type="button" class="style-card" data-style="temple" aria-pressed="false"><strong>寺庙石窟</strong><span data-examples></span></button>
 <button type="button" class="style-card" data-style="food" aria-pressed="false"><strong>逛吃老街</strong><span data-examples></span></button>
 <button type="button" class="style-card" data-style="museum" aria-pressed="false"><strong>博物馆</strong><span data-examples></span></button>
-</div><p class="hint">可以选两个。</p></section>
+</div><p class="hint done"><span>可以选两个。</span><button type="button" data-done>选好了</button></p></section>
 <section data-panel="mode" aria-label="怎么去" hidden><div class="seg" data-group="mode" role="group" aria-label="怎么去"><button type="button" data-v="any" aria-pressed="true">都看看</button><button type="button" data-v="rail" aria-pressed="false">优先高铁</button><button type="button" data-v="drive" aria-pressed="false">优先自驾</button></div><p class="hint">都看看：哪种快就按哪种算。暂不含飞机。</p></section>
-<section data-panel="note" aria-label="补充要求" hidden><textarea id="ask-input" rows="2" maxlength="120" placeholder="比如：带老人，不想爬太多台阶" aria-label="补充要求"></textarea></section>
+<section data-panel="note" aria-label="补充要求" hidden><textarea id="ask-input" rows="2" maxlength="120" placeholder="比如：带老人，不想爬太多台阶" aria-label="补充要求"></textarea><p class="hint done"><span></span><button type="button" data-done>写好了</button></p></section>
 </div>
 <div class="ask-cta" id="ask-cta"><button id="ask-send" class="primary need-origin" type="submit" aria-describedby="ask-hint">先填从哪里出发</button><p id="ask-hint" class="hint"></p></div>
 </form>
 <div id="ask-log" class="ask-log"></div>
 <details class="direct" id="direct"><summary>已经想好去哪？直接查要多久</summary><p id="direct-hint" class="hint" role="status" hidden></p><input id="direct-input" placeholder="输入景点名，比如 灵山大佛" autocomplete="off" maxlength="60" aria-label="搜索目的地"><div id="direct-results" class="found"></div></details>
 <div id="connection-notice" class="notice" hidden>地图暂时没有连上，不影响查时间。刷新页面可以重试。</div>
-<button type="button" id="open-example" class="teaser"><img src="https://store.is.autonavi.com/showpic/90fc4281626b617c1fc0d347e782bfd0" alt="" referrerpolicy="no-referrer"><span><span class="t1">看着远，其实很近</span><span class="t2">西安钟楼到龙门石窟，直线 326 公里</span><span class="t3">最快约 <b>2</b> 小时 <b>56</b> 分</span><span class="t4"><b>看这次实测</b><small>2026-12-22 高德记录</small></span></span></button>
+<button type="button" id="open-example" class="teaser"><img src="https://store.is.autonavi.com/showpic/90fc4281626b617c1fc0d347e782bfd0" alt="" referrerpolicy="no-referrer"><span><span class="t1">看着远，其实很近</span><span class="t2">西安钟楼到龙门石窟，直线 326 公里</span><span class="t3">最快约 <b>2</b> 小时 <b>56</b> 分</span><span class="t4"><b>看这个例子</b><small>2026-12-22 查的</small></span></span></button>
 </div>
 <section id="result-section" class="results-box" aria-label="查询结果" hidden><div class="results-heading"><h2 id="results-title"></h2><span id="result-meta"></span></div><div id="results"></div><div id="next-round" class="next-round" hidden></div></section>
 <section id="saved" aria-label="查过的" hidden><div class="saved-heading"><h1>查过的</h1><button type="button" id="back-explore">返回</button></div><p class="hint">这个浏览器保留最近 10 次。车次和路况会变，出发前请重新查一次。</p><div id="saved-list"></div></section>

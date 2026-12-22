@@ -123,7 +123,7 @@ test('首页、图示和使用说明与西安示例的门到门时间一致',asy
   // Live check 2026-12-22: the opening note still named the previous record's day after the example was replaced.
   const day=example.id.match(/\d{4}-\d\d-\d\d$/)[0];
   for(const file of ['README.md','xian.svg','public/index.html','public/app.js']){
-    const named=[...read(file).matchAll(/(\d{4}-\d\d-\d\d)(?:历史记录|的?高德(?:路线)?记录)/g)].map(m=>m[1]);
+    const named=[...read(file).matchAll(/(\d{4}-\d\d-\d\d)(?:历史记录|的?高德(?:路线)?记录|查好的例子|查的)/g)].map(m=>m[1]);
     assert.ok(named.length,file);assert.deepEqual([...new Set(named)],[day],`${file}：示例日期要和 xian.json 一致`);
   }
   assert.deepEqual([...read('xian.svg').matchAll(/M206(?:144|239)h([\d.]+)/g)].map(m=>m[1]),[near,far].map(n=>(524*n/14400).toFixed(2)));

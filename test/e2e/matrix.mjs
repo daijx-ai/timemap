@@ -65,7 +65,7 @@ function judge(state,m,h){
   add('文字没有被截断',m.cut);add('文字互不重叠',m.clash);add('时间、方式和顶栏不折行',m.broken);
   if(['home','origin'].includes(state)){add('主按钮不用滚动就能点',h<360?'':m.send);add('句子在眼前',m.sentence);}
   add('藏起来的地图不透出来',m.leak);
-  if(state==='home')add('首屏能看到“看这次实测”',m.teaser||h<700?'':'看不到');
+  if(state==='home')add('首屏能看到“看这个例子”',m.teaser||h<700?'':'看不到');
   if(['results','opened','saved-open'].includes(state)){
     if(state!=='opened'&&h>=360)add('第一行的时间在眼前',m.first);
     if(m.mapSeen){add('地图够大',m.mapShare<(m.stack?.22:.4)?Math.round(m.mapShare*100)+'%':'');add('地图缩放到位',m.zoom<5?`zoom ${m.zoom}`:'');add('选中的地方和出发地在地图里',m.selectedIn?'':m.selected);add('标签不出地图、不压按钮',m.labelCut);add('标签互不重叠',m.labelClash);}

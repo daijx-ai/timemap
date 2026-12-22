@@ -124,6 +124,7 @@ const FLOWS={
     await chooseCity(page);await setPref(page,'mode','rail');await reopenSaved(page,s.origin.name);
     const say=await sentence(page),want=`从${s.origin.name}出发，${DAYS[p.days].replace(/ /g,'')}，单程${p.hours}小时内，想看${p.styles.map(x=>STYLES[x]).join('、')}。`;
     c('句子换成那一次的条件',say.startsWith(want),`${say} ≠ ${want}`);
+    c('旧结果旁边有“重新查一次”',await page.locator('.record-note button',{hasText:'重新查一次'}).isVisible(),'没有');
     c('写明是之前查过的',/之前查过的结果/.test(await text(page,'.record-note')),await text(page,'.record-note'));
     const cta=page.locator('#ask-cta'),stale=()=>page.locator('#result-section').evaluate(e=>e.classList.contains('stale'));
     c('条件没变时不显示主按钮',!await cta.isVisible()&&!await stale(),'显示了');
@@ -221,17 +222,19 @@ const FLOWS={
     await page.locator('#open-example').click();await page.locator('#results .spot-card').nth(5).waitFor({state:'attached'});await sleep(400);
     const rows=await list(page),at=k=>rows.findIndex(r=>r.key===k);
     c('打开就是龙门石窟，326 公里排在 270 公里的麦积山石窟前面',rows[at('龙门石窟')]?.active&&at('龙门石窟')<at('麦积山石窟')&&/326 公里/.test((await rowOf(page,'龙门石窟')).way)&&/270 公里/.test((await rowOf(page,'麦积山石窟')).way),JSON.stringify(rows));
-    c('写明是哪天的记录',/2026-12-22 的高德记录/.test(await text(page,'.record-note')),await text(page,'.record-note'));
+    c('写明是哪天的记录',/2026-12-22 查好的例子/.test(await text(page,'.record-note')),await text(page,'.record-note'));
     c('句子换成示例的条件',/从 西安钟楼 出发/.test(await text(page,'.sentence')),await text(page,'.sentence'));
     c('打开的就是总结里说的那个地方',(await text(page,'.summary-line')).startsWith('龙门石窟'),await text(page,'.summary-line'));
+    c('例子旁边就能换成自己的出发地',await page.locator('.record-note button').click().then(()=>page.locator('#ask-origin-input').isVisible())&&await page.evaluate(()=>document.activeElement.id)==='ask-origin-input','');
+    await page.locator('[data-word="days"]').click();await page.locator('[data-word="days"]').click();
     await openHow(page,'麦积山石窟');c('往返明细都有',(await outbound(page,'麦积山石窟')).length>=4&&(await homeward(page,'麦积山石窟')).length>=4,'缺');
     c('整个过程没有发出查询',!['plan','leg','finish','ret','location','places'].some(k=>calls[k].length),JSON.stringify(Object.fromEntries(Object.entries(calls).map(([k,v])=>[k,v.length]))));
     await page.goBack();await page.locator('#open-example').waitFor();c('按返回回到首页',await page.locator('#result-section').isHidden(),'还在结果里');
   },
   // AMap's quota used up: the message itself offers the recording.
   async quota({page,c}){
-    await chooseCity(page);await search(page);const b=page.locator('#feedback button',{hasText:'看这次实测'});await b.waitFor();await b.click();
-    await page.locator('#results .spot-card').nth(5).waitFor({state:'attached'});c('额度用完时能从提示里打开实测',(await list(page)).length===6,'');
+    await chooseCity(page);await search(page);const b=page.locator('#feedback button',{hasText:'看这个例子'});await b.waitFor();await b.click();
+    await page.locator('#results .spot-card').nth(5).waitFor({state:'attached'});c('额度用完时能从提示里打开例子',(await list(page)).length===6,'');
   },
   async empty({page,calls,c}){
     await chooseCity(page);await search(page);await waitDone(page);
@@ -293,7 +296,7 @@ const SETUP={
   waiting:()=>['s6',{handlers:{plan:async()=>{await sleep(1800);},finish:async()=>{await sleep(1200);}}}],
   quota:()=>['s6',{handlers:{plan:()=>({status:502,json:{error:{code:'PROVIDER_LIMIT',message:'高德调用额度或频率受限，已停止本批查询。'}}})}}],
   empty:()=>['s6',{handlers:{leg:()=>({status:404,json:{error:{code:'NO_ROUTE',message:'高德没有查到可用的路线。'}}})}}],
-  finishguard:()=>['s6',{handlers:{finish:async()=>{await sleep(2000);}}}],
+  finishguard:()=>['s6',{handlers:{finish:async()=>{await sleep(5000);}}}],
   about:()=>['s6',{legDelay:400,handlers:{plan:(b,n,fb)=>({...fb.json,checked:{proposed:8,kept:6,filled:1,dropped:[{name:'某古寺',reason:'同类已选够'},{name:'城里公园',reason:'离出发地太近（12 公里）'}]}})}}],
 };
 async function runFlow(name,size){
