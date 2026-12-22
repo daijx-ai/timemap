@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {pickMode} from '../public/format.js';
+import {pickMode,about,partOf} from '../public/format.js';
 
 // Run the page's real async handlers with a tiny DOM and fail-closed fake API. The map and rendering are
 // irrelevant here: check that each failed operation returns a usable recovery action and keeps checked routes.
@@ -16,7 +16,7 @@ function page({code='PROVIDER_LIMIT',partial=false,planLimit=false}={}){
   const $=s=>{if(!elements.has(s))elements.set(s,el());return elements.get(s);};
   const s={id:'isolated',origin:scenario.origin,prefs:scenario.prefs,rounds:[],liked:[],rejected:[]};
   const state={session:s,origin:s.origin,busy:false,selected:null};
-  const context=vm.createContext({state,progress:{},pickMode,Date,Math,Promise,Map,WeakMap,clearInterval,crypto,
+  const context=vm.createContext({state,progress:{},pickMode,about,partOf,Date,Math,Promise,Map,WeakMap,clearInterval,crypto,
     $,node:(tag,attrs,...children)=>({tag,attrs,children}),openExample(){},showExample(){},
     feedback:(message,error,opts)=>{const e=$('#feedback');e.children=[];e.textContent=message;e.keep=opts?.keep;notes.push(message);},
     setBusy:on=>{state.busy=on;},startProgress(){},announce(){},isCompact:()=>false,

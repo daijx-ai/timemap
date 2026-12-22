@@ -1,6 +1,9 @@
 // Round to whole minutes first so 2h59m40s reads 3小时, never 2小时60分 (seen live 2026-12-10).
 // Whole hours read "2小时", not "2小时0分" (live 2026-12-10).
 export const duration=s=>{if(s==null)return '未知';const m=Math.round(s/60),h=Math.floor(m/60),r=m%60;return h?`${h}小时${r?r+'分':''}`:`${r}分`;};
+// A train timed by AMap alone is about the fastest of the day, and the time says so; with the day's trains it is the usual one.
+export const about=part=>(part?.rail&&!part.typical?'最快约 ':'约 ')+duration(part?.seconds);
+export const partOf=(leg,pick)=>pick.mode==='drive'?leg.drive:leg.transit;
 // One way of writing a time everywhere (map labels used to say "3.9小时" next to a card saying "约 3小时53分").
 export const fmtShort=s=>s==null?'未查到':duration(s);
 // Whole displayed minutes decide "within the limit", so a card reading 3小时 is never filed under "over 3 hours".

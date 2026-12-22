@@ -21,7 +21,7 @@ export function routeTiming(route,buffer){
   if(!valid(route.duration))return null;
   const waits=legs.map(()=>0),rides=legs.map(l=>l.duration);
   // now: seconds since midnight of the first train's day; null while no clock is known.
-  let elapsed=0,now=null,kind=first<0?'estimate':'clock';
+  let elapsed=0,now=null,kind=first<0?'estimate':'clock',slower=0;
   const day=date(legs[first]?.departureDate);
   for(const [i,l] of legs.entries()){
     if(l.mode!=='铁路'){
@@ -54,14 +54,16 @@ export function routeTiming(route,buffer){
         kind='estimate';
         rides[i]=Math.max(l.duration,rides[i]);
       }
+      // `typical`: what most of the day's trains take (typicalRide). AMap times about the fastest one.
+      if(valid(l.typical)&&l.typical>0&&legs.filter(x=>x.mode==='铁路').length===1){slower=l.typical-l.duration;rides[i]=l.typical;}
     }else kind='estimate';
     elapsed+=waits[i];
     if(valid(rides[i])){elapsed+=rides[i];now+=rides[i];}
     else now=null;
   }
   // AMap's total may hold more than its legs and our waits: keep that excess once.
-  const seconds=Math.max(route.duration,elapsed);
-  return {kind,seconds,waits,rides,extra:seconds-elapsed,allowance:first<0?0:buffer};
+  const seconds=Math.max(route.duration+slower,elapsed);
+  return {kind,seconds,waits,rides,extra:seconds-elapsed,allowance:first<0?0:buffer,...(legs[first]?.typical&&rides[first]===legs[first].typical?{typical:true}:{})};
 }
 
 export function summarizeLeg(leg,hours){
@@ -106,11 +108,18 @@ export function refreshRecordedTrip(x,input,hours){
 }
 // The day's trains a visitor can still catch: the same two stations as the train AMap named (the taxi and the way to the
 // station were timed for those), fast trains only when AMap's train is one, leaving from `earliest` (minutes of the day).
-// `typical` is the middle riding time of the whole day: AMap usually times the fastest train.
+const at=v=>v.slice(0,2)*60+ +v.slice(3,5);
+function sameTrains(all,leg){
+  const bare=v=>String(v||'').replace(/(?<=.{2})站$/,''),fast=/^[GDC]/.test(leg?.name||'');
+  return (all||[]).filter(t=>bare(t.from)===bare(leg?.from)&&bare(t.to)===bare(leg?.to)&&(!fast||/^[GDC]/.test(t.name))).sort((a,b)=>at(a.depart)-at(b.depart));
+}
 export function catchable(all,leg,earliest,limit=5){
-  const bare=v=>String(v||'').replace(/(?<=.{2})站$/,''),fast=/^[GDC]/.test(leg?.name||''),at=v=>v.slice(0,2)*60+ +v.slice(3,5);
-  const same=(all||[]).filter(t=>bare(t.from)===bare(leg?.from)&&bare(t.to)===bare(leg?.to)&&(!fast||/^[GDC]/.test(t.name))).sort((a,b)=>at(a.depart)-at(b.depart));
-  const next=same.filter(t=>at(t.depart)>=earliest);
-  const minutes=same.map(t=>t.minutes).sort((a,b)=>a-b);
-  return {shown:next.slice(0,limit),count:next.length,last:same.at(-1)||null,typical:minutes[minutes.length>>1]??null};
+  const same=sameTrains(all,leg),next=same.filter(t=>at(t.depart)>=earliest);
+  return {shown:next.slice(0,limit),count:next.length,last:same.at(-1)||null};
+}
+// The middle riding time of the day, in minutes. Checked 2026-12-22 on 25 station pairs: a train AMap names is timed to the
+// minute, but it is about the fastest of the day; the middle one takes 10 minutes more, at most 35 (上海南 → 杭州 66/101).
+export function typicalRide(all,leg){
+  const minutes=sameTrains(all,leg).map(t=>t.minutes).sort((a,b)=>a-b);
+  return minutes.length?{minutes:minutes[minutes.length>>1],count:minutes.length}:null;
 }

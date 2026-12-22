@@ -1,6 +1,6 @@
 import {refreshRecordedTrip,catchable} from './timing.js?v=0.10.0';
 import {InteractiveMap} from './map.js?v=0.10.0';
-import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.10.0';
+import {duration,about,partOf,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.10.0';
 import {examplesFor} from './examples.js?v=0.10.0';
 const $=s=>document.querySelector(s);
 // Compact layout, shared with style.css (contract C1): phones, portrait tablets up to 899px and short landscape screens.
@@ -312,7 +312,7 @@ async function runRound({direction='',label=''}){
     // Contract C9: only places with a usable time that the visitor did not turn down.
     const places=round.spots.filter(x=>x.leg&&x.status!=='rejected').map(x=>({x,p:pick(s,x)})).filter(({p})=>p.seconds!=null&&!p.estimate).map(({x,p})=>({
       name:x.spot.name,amapName:x.spot.amapName||x.spot.name,city:x.spot.city,adcode:x.spot.adcode,location:x.spot.location,straightKm:x.straightKm,
-      oneWayMinutes:minutesOf(p.seconds),oneWayText:duration(p.seconds),mode:p.mode,rail:p.mode==='transit'&&!!x.leg.transit?.rail,rough:p.rough,fits:p.fits,contrast:p.fits&&contrastOf(x.straightKm,x.leg,p.mode,p.seconds),
+      oneWayMinutes:minutesOf(p.seconds),oneWayText:about(partOf(x.leg,p)).replace('约 ',''),mode:p.mode,rail:p.mode==='transit'&&!!x.leg.transit?.rail,rough:p.rough,fits:p.fits,contrast:p.fits&&contrastOf(x.straightKm,x.leg,p.mode,p.seconds),
       style:x.style||'',level:x.spot.level||null,rating:x.spot.rating??null}));
     // Nothing to sum up: say so here instead of sending an empty request the server must refuse.
     if(stop?.code==='PROVIDER_LIMIT')round.summary=places.length?`已查到 ${places.length} 个，其中 ${places.filter(p=>p.fits).length} 个在 ${s.prefs.hours} 小时内。其余没查成：${stop.message}`:stop.message;
@@ -353,6 +353,7 @@ const railWord=t=>{const n=trainsOf(t)??t?.routes?.[0]?.legs?.filter(l=>l.mode==
 // AMap's own route may end with a long taxi (G7800 then 44 minutes from 宜兴站, Gemini review 2026-12-11): it reads
 // "高铁+打车" like the station routes, and its fare includes that taxi.
 const withTaxi=t=>!!t?.routes?.[0]?.legs?.some(l=>l.mode==='出租车');
+const clockOf=at=>at?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(at)):'';
 const TRANSIT_TEXT=t=>!t?'公共交通':t.via==='station'||t.rail&&withTaxi(t)?(railWord(t)==='火车'?'火车+打车':'高铁+打车'):t.rail?railWord(t):'公共交通';
 // A slow answer keeps its real name: G, C and D trains are never called "慢车" (live 2026-12-10: G3078 to 惠州北 was).
 function transitName(l,prefMode){const t=l.transit;if(isSlow(l))return t.rail?TRANSIT_TEXT(t):'公交换乘';if(prefMode==='rail'&&t.rail===false)return '公共交通（没查到高铁）';return TRANSIT_TEXT(t);}
@@ -489,19 +490,19 @@ function modesNode(l,p,s){
   if(!p.mode||!d||t?.routes?.[0]?.timing?.kind==='estimate')return null;
   if(p.prefOver){
     const pref=p.pref==='drive'?d:t,prefWord=p.pref==='drive'?'自驾':railWord(t),useWord=p.mode==='drive'?'自驾':TRANSIT_TEXT(t);
-    return node('div',{class:'modes'},node('span',{},icon(p.pref==='drive'?'route':'train-front'),`${prefWord}约 ${duration(pref.seconds)}，超出你设的 ${h} 小时`),node('span',{class:'chosen faster'},icon(p.mode==='drive'?'route':'train-front'),`${useWord}可到`));
+    return node('div',{class:'modes'},node('span',{},icon(p.pref==='drive'?'route':'train-front'),`${prefWord}${about(pref)}，超出你设的 ${h} 小时`),node('span',{class:'chosen faster'},icon(p.mode==='drive'?'route':'train-front'),`${useWord}可到`));
   }
   const slow=isSlow(l);
   if(s.prefs.mode==='rail'&&p.mode==='drive'&&t&&!t.rail)
     return node('div',{class:'modes'},node('span',{},icon('train-front'),slow?'没查到高铁':`公共交通（没查到高铁）约 ${duration(t.seconds)}`),node('span',{class:'chosen'+(d.seconds<t.seconds?' faster':'')},icon('route'),`自驾 约 ${duration(d.seconds)}`));
   // Prefer rail, and rail exists but takes far longer than the car: say why the card shows the car.
   if(s.prefs.mode==='rail'&&p.mode==='drive'&&t&&slow&&t.rail)
-    return node('div',{class:'modes'},node('span',{},icon('train-front'),`${TRANSIT_TEXT(t)} 约 ${duration(t.seconds)}，比自驾慢太多`),node('span',{class:'chosen faster'},icon('route'),`自驾 约 ${duration(d.seconds)}`));
+    return node('div',{class:'modes'},node('span',{},icon('train-front'),`${TRANSIT_TEXT(t)} ${about(t)}，比自驾慢太多`),node('span',{class:'chosen faster'},icon('route'),`自驾 约 ${duration(d.seconds)}`));
   if(!t||slow)return null;
   const chosen=p.mode==='drive'?d:t,other=p.mode==='drive'?t:d;
   if(other.seconds+300>chosen.seconds)return null;
   const cls=(chosen,faster)=>[chosen?'chosen':'',faster?'faster':''].filter(Boolean).join(' ')||null;
-  return node('div',{class:'modes'},node('span',{class:cls(p.mode==='transit',t.seconds<d.seconds)},icon('train-front'),`${TRANSIT_TEXT(t)} 约 ${duration(t.seconds)}`),node('span',{class:cls(p.mode==='drive',d.seconds<t.seconds)},icon('route'),`自驾 约 ${duration(d.seconds)}`));
+  return node('div',{class:'modes'},node('span',{class:cls(p.mode==='transit',t.seconds<d.seconds)},icon('train-front'),`${TRANSIT_TEXT(t)} ${about(t)}`),node('span',{class:cls(p.mode==='drive',d.seconds<t.seconds)},icon('route'),`自驾 约 ${duration(d.seconds)}`));
 }
 function cardNode(x,i){
   const s=state.session,r=lastRound(s),sp=x.spot,l=x.leg,h=s.prefs.hours,p=pick(s,x),sec=p.seconds,fits=p.fits,done=x.status==='done';
@@ -509,7 +510,7 @@ function cardNode(x,i){
   const liked=s.liked.includes(sp.name),km=node('span',{class:'km'},`直线 ${x.straightKm} 公里`);
   const thumb=sp.photos?.[0]?node('img',{src:sp.photos[0],alt:'',loading:'lazy',referrerpolicy:'no-referrer',onerror:e=>e.target.replaceWith(node('span',{class:'thumb-fallback'},sp.name.slice(0,1)))}):node('span',{class:'thumb-fallback'},sp.name.slice(0,1));
   let headline;
-  if(done&&sec!=null)headline=node('div',{class:'headline'},km,node('strong',{},'约 '+duration(sec)),node('span',{class:'mode'},icon(p.mode==='drive'?'route':'train-front'),modeName(l,p,s.prefs.mode)),
+  if(done&&sec!=null)headline=node('div',{class:'headline'},km,node('strong',{},about(partOf(l,p))),node('span',{class:'mode'},icon(p.mode==='drive'?'route':'train-front'),modeName(l,p,s.prefs.mode)),
     fits&&contrastOf(x.straightKm,l,p.mode,sec)?node('span',{class:'contrast-tag'},'看着远，其实近'):null,
     !fits&&!p.estimate&&(unsettled(r)||s.direct)?node('span',{class:'over'},`超过 ${h} 小时`):null);
   else headline=node('p',{class:'headline pending'},km,node('span',{},x.status==='fail'?(x.error||'高德没有查到可用的路线'):x.status==='active'?'正在用高德查时间…':done?'高德没有查到可用的路线':'排队中…'));
@@ -549,15 +550,12 @@ function legLabel(leg){
   return leg.mode;
 }
 // shown: the rounded time this row displays so that the rows add up (routeRows); the leg's own time otherwise.
-function railClock(leg){
-  const time=v=>String(v||'').replace(/^(\d{1,2}):?(\d{2})$/,(_,h,m)=>h.padStart(2,'0')+':'+m);
-  const a=time(leg.departureTime),b=time(leg.arrivalTime);
-  return a&&b?a+'–'+(b<a?'次日 ':'')+b:'';
-}
 function legView(leg,endName,shown=null,startName=''){
   const label=legLabel(leg),name=leg.name||'',seat=leg.mode==='铁路'?seatText(leg.seats):'',sec=shown??leg.duration;
+  // No train number or clock from AMap: 7 of its 25 trains were not in the day's timetable (2026-12-22). The list above has them.
+  if(leg.mode==='铁路')return node('div',{class:'leg'},node('strong',{},label),node('p',{},`${leg.from} → ${leg.to}`),node('p',{},[sec==null?'耗时未提供':leg.typical?`多数车 ${duration(sec)}${sec-leg.duration>=300?`，最快 ${duration(leg.duration)}`:''}`:`最快约 ${duration(sec)}`,seat].filter(Boolean).join(' · ')));
   const title=/^(地铁|轨道交通)/.test(name)||name.startsWith(leg.mode)||name.startsWith(label)||/接驳/.test(name)?name:`${label} · ${name}`;
-  return node('div',{class:'leg'},node('strong',{},title),leg.from||leg.to?node('p',{},`${leg.from||startName||'出发'} → ${leg.to||endName||'目的地'}`):null,node('p',{},[railClock(leg),sec!=null?duration(sec):'耗时未提供',seat].filter(Boolean).join(' · ')));
+  return node('div',{class:'leg'},node('strong',{},title),leg.from||leg.to?node('p',{},`${leg.from||startName||'出发'} → ${leg.to||endName||'目的地'}`):null,node('p',{},sec!=null?duration(sec):'耗时未提供'));
 }
 const stepRow=(title,text)=>node('div',{class:'leg'},node('strong',{},title),text?node('p',{},text):null);
 const NUM='①②③④⑤⑥⑦⑧';
@@ -602,30 +600,28 @@ function routeRows(route,endName,lead=[],tail=[],station=0,startName='',compact=
   if(compact)rows.forEach((row,i)=>row.querySelector('strong').prepend((NUM[i]||i+1)+' '));
   return rows;
 }
-const firstTrain=t=>t?.routes?.[0]?.legs?.find(l=>l.mode==='铁路');
-const railNote=t=>!t?.rail?'':t.routes?.[0]?.timing?.kind!=='clock'?'时刻或接驳信息不全，耗时仅供参考':`按 ${firstTrain(t).name} 估算，其他车次查 12306`;
+const railNote=t=>!t?.rail?'':t.routes?.[0]?.timing?.kind!=='clock'?'时刻或接驳信息不全，耗时仅供参考':t.typical?'':'按较快的车次算';
 // How long before departure to set off, then the day's trains that can still be caught from `start` ("YYYY-MM-DDTHH:MM").
-// AMap gives one or two trains, not the timetable; when the day's trains are not available the text points to 12306.
+// When the day's trains are not available the text points to 12306.
 function leaveNote(t,start,lead=0,from='出门'){
   const r=t?.routes?.[0],i=r?.timing?.kind==='clock'?r.legs.findIndex(l=>l.mode==='铁路'):-1;if(i<0)return null;
-  const before=lead+r.legs.slice(0,i).reduce((n,l)=>n+(l.duration||0),0)+r.timing.waits[i],l=r.legs[i],dep=railClock(l).split('–')[0];
-  const source=node('span',{},`这里按 ${l.name}${dep?`（${dep} 开）`:''}估算，高德只给出部分车次，更合适的班次请查 12306。`),slot=node('div',{class:'trains-slot'});
+  const before=lead+r.legs.slice(0,i).reduce((n,l)=>n+(l.duration||0),0)+r.timing.waits[i],l=r.legs[i];
+  const source=node('span',{},t.typical?'':'这里按较快的车次算，多数车会更久，班次请查 12306。'),slot=node('div',{class:'trains-slot'});
   // Each lookup is paid for and every card is drawn with its details closed, so the lookup waits for showTrains.
   // One change of trains needs two timetables that fit together: leave that to 12306.
-  if(start&&!isRecording(state.session)&&r.legs.filter(v=>v.mode==='铁路').length===1)slot.fill=()=>fillTrains(slot,source,l,start,before,from);
+  if(start&&!isRecording(state.session)&&r.legs.filter(v=>v.mode==='铁路').length===1)slot.fill=()=>fillTrains(slot,l,start,before,from);
   return node('div',{},node('p',{class:'subtext'},`开车前约 ${duration(before)}${from}。`,source),slot);
 }
 const trainJobs=new Map();
 function showTrains(details){for(const slot of details.querySelectorAll('.trains-slot')){const fill=slot.fill;slot.fill=null;fill?.();}}
-async function fillTrains(slot,source,leg,start,before,from){
+async function fillTrains(slot,leg,start,before,from){
   const [date,time]=start.split('T'),id=[leg.from,leg.to,date].join('|');
   slot.append(node('p',{class:'origin-searching'},icon('loader-circle'),'正在查当天车次…'));
   try{
     if(!trainJobs.has(id))trainJobs.set(id,api('/api/trains',{from:leg.from,to:leg.to,date}));
     const {trains}=await trainJobs.get(id),earliest=time.slice(0,2)*60+ +time.slice(3,5)+Math.ceil(before/60);
-    const {shown,count,last,typical}=catchable(trains,leg,earliest),ride=Math.round((leg.duration||0)/60),slower=typical-ride;
+    const {shown,count,last}=catchable(trains,leg,earliest);
     if(!last){slot.replaceChildren();return;}
-    source.textContent=`单程时间按乘车 ${duration(ride*60)}算${slower>=5?`，当天多数车要 ${duration(typical*60)}，可能晚到约 ${slower} 分钟`:''}。`;
     if(!shown.length){slot.replaceChildren(node('p',{class:'warning'},`${time} ${from}，赶不上当天最后一趟 ${last.name}（${last.depart} 开）。`));return;}
     // The seat is named once when every row has the same one: a 320 px phone has no room for it on each line.
     const seat=shown.every(v=>v.price&&v.seat===shown[0].seat)?shown[0].seat:'';
@@ -651,17 +647,17 @@ function outboundNode(x,p){
 }
 // The full comparison of both ways (fares, tolls) lives here instead of on the card.
 function compareNode(l,p,prefMode){
-  const t=l.transit,d=l.drive,trains=trainsOf(t);
-  const tLine=!t||t.seconds==null?'公共交通没查到':isSlow(l)?(t.rail?`${TRANSIT_TEXT(t)} 约 ${duration(t.seconds)}${trains?`（${trains.join('、')}）`:''}，比自驾慢很多；高德给的车次未必最快，以 12306 为准`:`高德只查到约 ${duration(t.seconds)} 的公交换乘，直达大巴以客运站为准`)
-    :`${transitName(l,prefMode)} 约 ${duration(t.seconds)}${t.fare!=null?` · ${t.via!=='station'&&withTaxi(t)?'含打车':'车票'}约 ${money(t.fare)}${t.via==='station'?'，不含打车':''}`:''}`;
-  const dLine=!d||d.seconds==null?'自驾没查到':`自驾 约 ${duration(d.seconds)}${d.tolls?` · 过路费 ${money(d.tolls)}`:''}`;
-  return node('div',{class:'how-compare'},node('p',{class:p.mode==='transit'?'chosen':null},icon('train-front'),tLine,t?.rail&&p.mode!=='transit'?' · '+railNote(t):null),node('p',{class:p.mode==='drive'?'chosen':null},icon('route'),dLine));
+  const t=l.transit,d=l.drive;
+  const tLine=!t||t.seconds==null?'公共交通没查到':isSlow(l)?(t.rail?`${TRANSIT_TEXT(t)} ${about(t)}，比自驾慢很多`:`高德只查到约 ${duration(t.seconds)} 的公交换乘，直达大巴以客运站为准`)
+    :`${transitName(l,prefMode)} ${about(t)}${t.fare!=null?` · ${t.via!=='station'&&withTaxi(t)?'含打车':'车票'}约 ${money(t.fare)}${t.via==='station'?'，不含打车':''}`:''}`;
+  const dLine=!d||d.seconds==null?'自驾没查到':`自驾 约 ${duration(d.seconds)}${d.at?`（${clockOf(d.at)} 的路况）`:''}${d.tolls?` · 过路费 ${money(d.tolls)}`:''}`;
+  return node('div',{class:'how-compare'},node('p',{class:p.mode==='transit'?'chosen':null},icon('train-front'),tLine,t?.rail&&p.mode!=='transit'&&railNote(t)?' · '+railNote(t):null),node('p',{class:p.mode==='drive'?'chosen':null},icon('route'),dLine));
 }
 const amapLink=(from,fromName,to,toName,mode)=>`https://uri.amap.com/navigation?from=${from},${encodeURIComponent(fromName)}&to=${to},${encodeURIComponent(toName)}&mode=${mode}&coordinate=gaode&callnative=1&src=timemap`;
 function detailNode(x){
   const s=state.session,sp=x.spot,l=x.leg,o=s.origin,p=pick(s,x),t=l.transit,st=p.mode==='transit'&&t?.via==='station'&&t.station?.location?t.station:null;
   // The 12306 link and the station note only where this card's route takes a train; a driving time gets its own note.
-  const rail=p.mode==='transit'&&!!t&&(!!t.rail||t.via==='station'),fine=[rail?'含 30 分钟进站，车次、票价和余票以 12306 为准':'',l.drive?.seconds!=null?'自驾不含油费':''].filter(Boolean).join(' · ');
+  const rail=p.mode==='transit'&&!!t&&(!!t.rail||t.via==='station'),fine=[rail?'含 30 分钟进站，车次、票价和余票以 12306 为准':'',l.drive?.seconds!=null?'自驾按查询时的路况，不含停车和油费':''].filter(Boolean).join(' · ');
   const links=st?[node('a',{href:amapLink(o.location,o.name,st.location,st.name,'bus'),target:'_blank',rel:'noreferrer'},`在高德里打开：到${st.name}`,icon('arrow-up-right')),node('a',{href:amapLink(st.location,st.name,sp.location,sp.name,'car'),target:'_blank',rel:'noreferrer'},`在高德里打开：${st.name}打车到景区`,icon('arrow-up-right'))]
     :[node('a',{href:amapLink(o.location,o.name,sp.location,sp.name,p.mode==='drive'?'car':'bus'),target:'_blank',rel:'noreferrer'},'在高德里打开',icon('arrow-up-right'))];
   return node('div',{class:'how-body'},
@@ -702,7 +698,7 @@ async function fillReturn(i,details){
 // station and the legs with "进站候车" (AMap's wait and the station allowance), adding up to the return total.
 function returnNode(b,x){
   const s=state.session,t=b.transit,d=b.drive,p=pick(s,x),st=x.leg.transit?.via==='station'?x.leg.transit.station:null;
-  const tText=t?`${t.rail?railWord(t):'公共交通'} 约 ${duration(t.seconds)}`:'公共交通没查到',dText=d?`自驾 约 ${duration(d.seconds)}${d.tolls?` · 过路费 ${money(d.tolls)}`:''}`:'自驾没查到';
+  const tText=t?`${t.rail?railWord(t):'公共交通'} ${about(t)}`:'公共交通没查到',dText=d?`自驾 约 ${duration(d.seconds)}${d.tolls?` · 过路费 ${money(d.tolls)}`:''}`:'自驾没查到';
   if(p.mode==='drive')return node('div',{},node('p',{class:'how-title'},'返程',s.input?.returnAt?' · '+s.input.returnAt.slice(0,10):''),node('p',{},dText));
   let rows=[];
   if(t?.routes?.[0]){
