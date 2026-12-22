@@ -296,7 +296,7 @@ const SETUP={
   waiting:()=>['s6',{handlers:{plan:async()=>{await sleep(1800);},finish:async()=>{await sleep(1200);}}}],
   quota:()=>['s6',{handlers:{plan:()=>({status:502,json:{error:{code:'PROVIDER_LIMIT',message:'高德调用额度或频率受限，已停止本批查询。'}}})}}],
   empty:()=>['s6',{handlers:{leg:()=>({status:404,json:{error:{code:'NO_ROUTE',message:'高德没有查到可用的路线。'}}})}}],
-  finishguard:()=>['s6',{handlers:{finish:async()=>{await sleep(2000);}}}],
+  finishguard:()=>['s6',{handlers:{finish:async()=>{await sleep(5000);}}}],
   about:()=>['s6',{legDelay:400,handlers:{plan:(b,n,fb)=>({...fb.json,checked:{proposed:8,kept:6,filled:1,dropped:[{name:'某古寺',reason:'同类已选够'},{name:'城里公园',reason:'离出发地太近（12 公里）'}]}})}}],
 };
 async function runFlow(name,size){
