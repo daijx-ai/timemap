@@ -53,6 +53,7 @@ input.word::placeholder{color:#70706b;opacity:1;font-weight:400}
 .extras button{padding:7px 0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .extras [aria-expanded="true"]{color:var(--red)}
 .panels{margin-top:12px}
+.panels:not(:has(>section:not([hidden]))){margin-top:0}
 .panels section{border-top:2px solid var(--ink)}
 .panels section .hint{padding-top:10px}
 .panels .notice{margin:12px 0 4px}
@@ -295,7 +296,7 @@ input.word::placeholder{color:#70706b;opacity:1;font-weight:400}
   .app-header button{padding:9px 0}
   .side{order:2;flex:1;padding-bottom:max(24px,env(safe-area-inset-bottom))}
   .exploration{border:0}
-  .app:not(.has-results,.picking) .exploration,.view-saved .exploration{position:absolute;left:0;right:0;top:50px;height:230px;visibility:hidden}
+  .app:not(.has-results,.picking) .exploration,.view-saved .exploration{position:absolute;left:0;right:0;top:50px;height:230px;visibility:hidden;opacity:0}/* the SDK makes its canvases visible again: opacity hides those too */
   .has-results .exploration{flex:none;height:clamp(190px,30dvh,280px);border-top:1px solid var(--ink);border-bottom:1px solid var(--ink)}
   .picking .exploration{position:fixed;inset:0;height:auto;z-index:20;border:0}
   .pick-banner{top:max(16px,env(safe-area-inset-top))}

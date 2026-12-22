@@ -45,6 +45,8 @@ function measure(stackMq){
   out.first=reach($('#results .time strong'));out.rows=$$('#results .spot-card').filter(c=>{const r=c.querySelector('.spot-pick,span')?.getBoundingClientRect(),v=seen(c);return v&&r&&v.bottom>=r.bottom-1;}).length;
   // Map: every place within the limit on screen, its label whole and clear of other labels and of the buttons.
   const map=$('#map-sdk').getBoundingClientRect(),mapSeen=!!seen($('#map'));out.mapSeen=mapSeen;out.mapShare=mapSeen?map.width*map.height/(vw*vh):0;
+  const faded=e=>{for(let p=e;p;p=p.parentElement)if(getComputedStyle(p).opacity==='0')return true;return false;};
+  out.leak=mapSeen?[]:$$('#map-sdk *').filter(e=>e.getClientRects().length&&e.getBoundingClientRect().width>1&&getComputedStyle(e).visibility!=='hidden'&&!faded(e)).map(name);
   out.zoom=Number($('#map-sdk').dataset.zoom||0);
   const pins=$$('#map-sdk .pin').filter(()=>mapSeen).map(p=>{const r=p.getBoundingClientRect(),x=(r.left+r.right)/2,y=(r.top+r.bottom)/2,l=p.classList.contains('quiet')?null:p.querySelector('.pin-label').getBoundingClientRect();return {title:p.title,dim:p.classList.contains('dim'),sel:p.classList.contains('selected'),origin:p.classList.contains('origin'),x,y,l};});
   const inside=(x,y)=>x>=map.left&&x<=map.right&&y>=map.top&&y<=map.bottom;
@@ -62,6 +64,7 @@ function judge(state,m,h){
   add('没有横向滚动',m.overflow>0?m.overflow+'px':'');add('文字不小于 11px',m.small);add('文字对比度够',m.pale);add('触屏按钮不低于 38px',m.low);add('触屏输入框 16px 起',m.zoomInput);
   add('文字没有被截断',m.cut);add('文字互不重叠',m.clash);add('时间、方式和顶栏不折行',m.broken);
   if(['home','origin'].includes(state)){add('主按钮不用滚动就能点',h<360?'':m.send);add('句子在眼前',m.sentence);}
+  add('藏起来的地图不透出来',m.leak);
   if(state==='home')add('首屏能看到“看这次实测”',m.teaser||h<700?'':'看不到');
   if(['results','opened','saved-open'].includes(state)){
     if(state!=='opened'&&h>=360)add('第一行的时间在眼前',m.first);

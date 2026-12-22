@@ -527,7 +527,7 @@ function openedNode(x,i,p){
   const far=p.fits&&contrastOf(x.straightKm,l,p.mode,sec);
   return node('div',{class:'opened'},
     sp.photos?.[0]?node('img',{class:'photo',src:sp.photos[0],alt:sp.name+'实景',referrerpolicy:'no-referrer',onerror:e=>e.target.remove()}):null,
-    x.highlight||far?node('p',{class:'highlight'},x.highlight||'',far?node('em',{},'看着远，其实近'):null):null,
+    x.highlight||far?node('p',{class:'highlight'},x.highlight||'',far?node('em',{},'看着远，其实很近'):null):null,
     p.rough?node('p',{class:'warning'},ROUGH_TEXT+'。'):null,
     rail&&l.transit.routes?.[0]?.timing?.kind!=='clock'?node('p',{class:'warning'},railNote(l.transit)+'。'):null,
     !p.fits&&!p.estimate&&sec!=null&&s.direct?node('p',{class:'warning'},`超过你设的 ${h} 小时。`):null,
