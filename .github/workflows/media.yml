@@ -1,0 +1,25 @@
+name: media
+on:
+  push:
+    branches: [daijx-ai/demo-media]
+jobs:
+  media:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk ffmpeg xvfb && npm i --no-save playwright && npx playwright install --with-deps chromium && mkdir -p media
+      - run: node tools/shots.mjs
+      - run: |
+          Xvfb :99 -screen 0 1920x1080x24 -nocursor & sleep 2
+          export DISPLAY=:99
+          node tools/demo.mjs > media/demo.log 2>&1 & D=$!
+          for i in $(seq 1 120); do [ -f media/start ] && break; kill -0 $D || break; sleep 0.5; done
+          ffmpeg -loglevel error -f x11grab -draw_mouse 0 -framerate 25 -video_size 1920x1080 -i :99 -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -movflags +faststart media/demo.mp4 & F=$!
+          wait $D; R=$?; sleep 1; kill -INT $F; wait $F || true
+          cat media/demo.log; exit $R
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: media, path: media}
