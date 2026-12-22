@@ -139,7 +139,7 @@ for(const code of ['NOT_CONFIGURED','PROVIDER_AUTH','PROVIDER_LIMIT'])test('spot
 test('evaluateSpot uses direct high-speed rail, the winning fare and one detail route',async()=>{
   const a=fake({routes:()=>[scheduled(1200,'1430','1450'),bus(5000),bus(6000),bus(7000)],drive:()=>({duration:8000,tolls:30,distance:40000})});
   const r=await evaluateSpot(a,input,spot);assert.equal(r.fastest,'transit');assert.equal(r.fastSeconds,3000);assert.equal(r.fits,true);assert.equal(r.spot,spot);assert.equal(r.straightKm,Math.round(distance(origin.location,spot.location)));
-  assert.deepEqual({...r.transit,routes:[]},{seconds:3000,bufferSeconds:0,via:'direct',reference:true,rail:true,strategy:'8',station:null,railSeconds:null,railLeg:null,accessSeconds:null,toStationLegs:[],transferSeconds:null,transferPath:[],directSeconds:null,slow:false,trains:['G1'],fare:60,routes:[]});assert.equal(r.transit.routes.length,1);
+  assert.deepEqual({...r.transit,routes:[]},{seconds:3000,bufferSeconds:1800,via:'direct',reference:true,rail:true,strategy:'8',station:null,railSeconds:null,railLeg:null,accessSeconds:null,toStationLegs:[],transferSeconds:null,transferPath:[],directSeconds:null,slow:false,trains:['G1'],fare:60,routes:[]});assert.equal(r.transit.routes.length,1);
   assert.deepEqual(r.drive,{seconds:8000,bufferSeconds:0,rawSeconds:8000,tolls:30,km:40,path:[]});
 });
 
@@ -152,10 +152,11 @@ test('evaluateSpot tries station rail plus driving when direct has no rail',asyn
 test('evaluateSpot replaces a slow last mile after the AMap rail arrival with driving from that stop',async()=>{
   const railThenBus=normalizeTransit({cost:{duration:7000,transit_fee:60},segments:[{railway:{trip:'G1',time:3000,arrival_stop:{name:'无锡',location:'120.3 31.6'}}},{bus:{buslines:[{name:'公交',duration:3000}]}}]},0);
   assert.equal(railThenBus.legs[0].toLocation,'120.3,31.6');
-  const a=fake({routes:(o,d)=>d.name==='无锡站'?[rail(2000)]:[railThenBus],drive:o=>({duration:o.name==='无锡站'?900:20000})});
+  const a=fake({routes:()=>[railThenBus],drive:o=>({duration:o.name==='无锡站'?900:20000})});
   const r=await evaluateSpot(a,input,spot,{station:null});
-  assert.equal(r.transit.via,'station');assert.equal(r.transit.station.name,'无锡站');assert.equal(r.transit.railSeconds,2000,'fastest train to the stop beats the slow direct one');assert.equal(r.transit.transferSeconds,1500);assert.equal(r.transit.seconds,5300);
-  assert.ok(a.calls.filter(c=>c.kind==='transit'&&c.to.name==='无锡站').length>=1);assert.ok(a.calls.length<=12);
+  assert.equal(r.transit.via,'station');assert.equal(r.transit.station.name,'无锡站');assert.equal(r.transit.railSeconds,3000);assert.equal(r.transit.transferSeconds,1500);assert.equal(r.transit.seconds,1800+3000+1500);
+  // The same train is only cut at its stop: another query to the station cost up to three calls and changed 1 of 12 routes.
+  assert.equal(a.calls.filter(c=>c.kind==='transit').length,1);assert.equal(a.calls.filter(c=>c.kind==='drive').length,2);
 });
 
 test('evaluateSpot tries a nearby station when direct transit has no rail',async()=>{
@@ -238,7 +239,7 @@ test('V5 POIs flow through city fallback, outbound and rail return using only an
   assert.equal(transits[1].searchParams.get('time'),'18-00');assert.equal(transits[1].searchParams.get('date'),'2099-09-27');
 });
 
-for(const code of ['NOT_CONFIGURED','PROVIDER_AUTH','PROVIDER_LIMIT'])test('leg queries rethrow original fatal errors and stop further calls: '+code,async()=>{
+for(const code of ['NOT_CONFIGURED','PROVIDER_AUTH','PROVIDER_LIMIT','PROVIDER_BUSY'])test('leg queries rethrow original fatal errors and stop further calls: '+code,async()=>{
   const e=failure(code);assert.equal(isFatal(e),true);assert.equal(isFatal({code}),false);assert.equal(isFatal(Error('down')),false);
   for(const fn of [evaluateSpot,returnLeg]){
     const a=fake({routes:()=>{throw e;}});await assert.rejects(()=>fn(a,input,spot),x=>x===e);assert.equal(a.calls.length,1);
@@ -251,15 +252,14 @@ for(const code of ['NOT_CONFIGURED','PROVIDER_AUTH','PROVIDER_LIMIT'])test('leg 
 // Package 4 regressions: every provider call is a closed fake.
 const densePath=Array.from({length:1001},(_,i)=>`${120+i/10000},31`);
 test('C7: winning station route supplies railLeg, access, wait, trains and map paths',async()=>{
-  const direct=rail(20000,{legs:[{mode:'铁路',name:'Z196',to:'无锡',toLocation:station.location,duration:10000,seats:[]},{mode:'公交',duration:8000}]});
   const seats=[{name:'二等座',price:59}];
-  const fast=rail(7200,{legs:[{mode:'步行',duration:300,path:densePath},{mode:'地铁',duration:900,path:densePath},{mode:'铁路',name:'G7002',from:'上海虹桥',to:'无锡',duration:3000,seats,path:[]}]});
-  const a=fake({routes:(o,d)=>d.name===station.name?[fast]:[direct],drive:()=>({duration:1000,distance:100000,path:densePath})});
+  const direct=rail(15200,{legs:[{mode:'步行',duration:300,path:densePath},{mode:'地铁',duration:900,path:densePath},{mode:'铁路',name:'G7002',from:'上海虹桥',to:'无锡',toLocation:station.location,duration:3000,seats,path:[]},{mode:'公交',duration:8000}]});
+  const a=fake({routes:()=>[direct],drive:()=>({duration:1000,distance:100000,path:densePath})});
   const r=await evaluateSpot(a,input,spot);
   assert.equal(r.transit.via,'station');assert.deepEqual(r.transit.railLeg,{name:'G7002',from:'上海虹桥',to:'无锡',seconds:3000,seats});
-  assert.equal(r.transit.accessSeconds,1200);assert.equal(r.transit.railSeconds,7200);
+  assert.equal(r.transit.accessSeconds,1200);assert.equal(r.transit.railSeconds,5400);
   const wait=r.transit.railSeconds-r.transit.accessSeconds-r.transit.railLeg.seconds;
-  assert.equal(wait,3000);assert.equal(r.transit.accessSeconds+wait+r.transit.railLeg.seconds+r.transit.transferSeconds+r.transit.bufferSeconds,r.transit.seconds);
+  assert.equal(wait,1200,'what AMap waits beyond the 30 minutes');assert.equal(r.transit.accessSeconds+wait+r.transit.railLeg.seconds+r.transit.transferSeconds+r.transit.bufferSeconds,r.transit.seconds);
   assert.deepEqual(r.transit.trains,['G7002']);assert.equal(r.transit.toStationLegs.at(-1).name,'G7002');
   assert.ok(r.transit.toStationLegs.every(l=>(l.path?.length??0)<=200));assert.ok(r.transit.routes[0].legs.every(l=>!('path' in l)));assert.equal(r.transit.routes.length,1);
   for(const path of [r.drive.path,r.transit.transferPath]){assert.ok(path.length>0&&path.length<=200);assert.equal(path[0],densePath[0]);assert.equal(path.at(-1),densePath.at(-1));}
@@ -267,7 +267,7 @@ test('C7: winning station route supplies railLeg, access, wait, trains and map p
 test('C7: original rail route wins when station query is slower',async()=>{
   const r=rail(8000,{legs:[{mode:'步行',duration:200},{mode:'铁路',name:'G_FAST',from:'起站',to:'无锡',toLocation:station.location,duration:3000,seats:[]},{mode:'公交',duration:4000}]});
   const a=fake({routes:(o,d)=>[d.name===station.name?rail(9000):r],drive:()=>({duration:100})});
-  const out=await evaluateSpot(a,input,spot);assert.equal(out.transit.railLeg.name,'G_FAST');assert.equal(out.transit.railSeconds,4000);assert.equal(out.transit.accessSeconds,200);
+  const out=await evaluateSpot(a,input,spot);assert.equal(out.transit.railLeg.name,'G_FAST');assert.equal(out.transit.railSeconds,3200);assert.equal(out.transit.accessSeconds,200);
 });
 test('C7: buffers only apply to rail; direct bus paths and routes are trimmed',async()=>{
   const b=bus(26700,{legs:[{mode:'公交',duration:26700,path:densePath}]});
@@ -338,9 +338,9 @@ test('C7: station directSeconds uses the original route and its own buffer witho
 });
 test('rail routes keep 30 minutes at the station in total, counting the wait AMap already includes',async()=>{
   const route=(gap)=>rail(5000+gap,{legs:[{mode:'步行',duration:600},{mode:'铁路',name:'G1',to:'无锡',toLocation:spot.location,duration:4400}]});
-  for(const [gap,buffer] of [[0,1800],[600,1200],[1800,0],[2600,0]]){
+  for(const [gap,seconds] of [[0,6800],[600,6800],[1800,6800],[2600,7600]]){
     const out=await evaluateSpot(fake({routes:()=>[route(gap)],drive:()=>({duration:99999})}),input,spot);
-    assert.equal(out.transit.bufferSeconds,buffer,`gap ${gap}`);assert.equal(out.transit.seconds,5000+gap+buffer);
+    assert.equal(out.transit.bufferSeconds,1800,`gap ${gap}`);assert.equal(out.transit.seconds,seconds);
   }
   const bus=await evaluateSpot(fake({routes:()=>[{...route(600),hasRail:false}],drive:()=>({duration:99999})}),input,spot);assert.equal(bus.transit.bufferSeconds,0);
 });
@@ -388,16 +388,12 @@ test('legs after the train on the way to the hinted station are reported, not co
   a.search=async()=>({points:[{...station,typecode:'150200'}]});
   const r=await evaluateSpot(a,input,spot,{stationHint:'无锡站'});
   assert.equal(r.transit.via,'station');assert.equal(r.transit.afterSeconds,3300);
-  assert.equal(r.transit.railSeconds-r.transit.accessSeconds-r.transit.railLeg.seconds-r.transit.afterSeconds,2000,'the real wait');
+  assert.equal(r.transit.railSeconds-r.transit.accessSeconds-r.transit.railLeg.seconds-r.transit.afterSeconds,200,'what AMap waits beyond the 30 minutes');
 });
 test('legs after the train are not reported when the station route stops at the arrival station',async()=>{
-  const direct=rail(20000,{legs:[{mode:'铁路',name:'Z196',to:'无锡',toLocation:station.location,duration:10000,seats:[]},{mode:'公交',duration:8000}]});
-  const fast=rail(7200,{legs:[{mode:'步行',duration:300},{mode:'铁路',name:'G7002',from:'上海虹桥',to:'无锡',duration:3000,seats:[]}]});
-  const r=await evaluateSpot(fake({routes:(o,d)=>d.name===station.name?[fast]:[direct],drive:()=>({duration:1000,distance:100000})}),input,spot);
-  assert.equal(r.transit.afterSeconds,0);
   const prefix=rail(8000,{legs:[{mode:'步行',duration:200},{mode:'铁路',name:'G_FAST',from:'起站',to:'无锡',toLocation:station.location,duration:3000,seats:[]},{mode:'公交',duration:4000}]});
   const p=await evaluateSpot(fake({routes:(o,d)=>[d.name===station.name?rail(9000):prefix],drive:()=>({duration:100})}),input,spot);
-  assert.equal(p.transit.railSeconds,4000);assert.equal(p.transit.afterSeconds,0,'the bus after the train is outside railSeconds');
+  assert.equal(p.transit.railSeconds,3200);assert.equal(p.transit.afterSeconds,0,'the bus after the train is outside railSeconds');
 });
 
 test('findSpots skips places within 2 km of picked ones and of each other, and fills the slot with the next',async()=>{
@@ -447,14 +443,38 @@ test('on the way back from a station, the taxi to it counts when judging whether
   assert.equal((await returnLeg(b,{...input,prefer:'rail'},spot,{via:'station',station})).transit.rail,true,'3000+1800+1200 fits');
 });
 
-test('calls to one AMap service are kept twice the interval apart, other services once',async()=>{
-  const times=[];const fetcher=async url=>{times.push([new URL(url).pathname,performance.now()]);return {ok:true,json:async()=>({status:'1',pois:[],route:{transits:[]}})};};
-  const a=new Amap({getKey:()=>'fake',interval:30,fetcher});
-  await a.placeText({keywords:'甲'});await a.placeText({keywords:'乙'});await a.search('丙丙');await a.placeText({keywords:'丁'});
-  const gap=(i,j)=>times[j][1]-times[i][1];
-  assert.ok(gap(0,1)>=58,`same service ${gap(0,1).toFixed(0)}ms apart`);
-  assert.ok(gap(1,2)>=28&&gap(1,2)<58,`another service ${gap(1,2).toFixed(0)}ms apart`);
-  assert.ok(gap(1,3)>=58,'the same service again after another one');
+// Live 2026-12-22: 北京 and 杭州 searched at the same moment and both rounds stopped with a rate-limit error, because each
+// request paced only itself.
+test('requests of different visitors share one line per AMap service; other services do not wait',async()=>{
+  const times=[],shared={};const fetcher=async url=>{times.push([new URL(url).pathname,performance.now()]);return {ok:true,json:async()=>({status:'1',pois:[],route:{transits:[]}})};};
+  const visitor=()=>new Amap({getKey:()=>'fake',interval:40,fetcher,shared});
+  const start=performance.now();
+  await Promise.all([visitor().placeText({keywords:'甲'}),visitor().placeText({keywords:'乙'}),visitor().placeText({keywords:'丙'}),visitor().search('丁丁')]);
+  const same=times.filter(([p])=>p==='/v5/place/text').map(([,t])=>t),other=times.find(([p])=>p==='/v3/place/text')[1];
+  assert.ok(same[1]-same[0]>=36&&same[2]-same[1]>=36,`same service ${same.map(t=>(t-start).toFixed(0))}`);
+  assert.ok(other-start<36,`another service waited ${(other-start).toFixed(0)}ms`);
+});
+test('a call refused for speed is retried; only an exhausted allowance stops at once',async()=>{
+  for(const infocode of ['10004','10019','10020','10021','10029']){
+    let calls=0;const a=new Amap({getKey:()=>'fake',interval:1,fetcher:async()=>({ok:true,json:async()=>++calls<3?{status:'0',infocode}:{status:'1',pois:[]}})});
+    await a.placeText({keywords:'甲'});assert.equal(calls,3,infocode);
+  }
+  let calls=0;const busy=new Amap({getKey:()=>'fake',interval:1,fetcher:async()=>{calls++;return {ok:true,json:async()=>({status:'0',infocode:'10021'})};}});
+  await assert.rejects(()=>busy.placeText({keywords:'甲'}),{code:'PROVIDER_BUSY',status:503});assert.equal(calls,6);
+  for(const infocode of ['10003','10044']){
+    calls=0;const spent=new Amap({getKey:()=>'fake',interval:1,fetcher:async()=>{calls++;return {ok:true,json:async()=>({status:'0',infocode})};}});
+    await assert.rejects(()=>spent.placeText({keywords:'甲'}),{code:'PROVIDER_LIMIT'});assert.equal(calls,1);
+  }
+});
+// Live 2026-12-22: 北京 → 避暑山庄 and → 承德南站 had coaches only, → 承德 centre had G3667 to 承德南.
+test('without a train to the place, the train to the city centre plus a taxi is used',async()=>{
+  const centre={...cityPoint,name:'无锡市',location:'120.31,31.49'};
+  const legs=[{mode:'地铁',duration:1200},{mode:'铁路',name:'G3667',from:'北京朝阳',to:'无锡',toLocation:station.location,duration:3600,departureTime:'1800',arrivalTime:'1900',seats:[]},{mode:'公交',duration:1500}];
+  const a=fake({routes:(o,d)=>d.name===centre.name?[rail(8100,{legs})]:[bus(29000)],drive:o=>o.name==='无锡站'?{duration:900}:{duration:12600}});
+  a.cityByName=async()=>centre;a.search=()=>assert.fail('the hinted station is not needed');
+  const r=await evaluateSpot(a,{...input,maxHours:3},spot,{stationHint:'无锡站'});
+  assert.equal(r.transit.via,'station');assert.deepEqual(r.transit.trains,['G3667']);assert.equal(r.transit.station.name,'无锡站');
+  assert.equal(r.transit.seconds,1200+1800+3600+900+600);assert.equal(r.fastest,'transit');
 });
 
 test('a driving card asks only for the drive back',async()=>{

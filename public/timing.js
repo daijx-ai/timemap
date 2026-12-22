@@ -1,4 +1,8 @@
-// Compare local wall clocks in seconds, independent of the browser's time zone.
+// Door-to-door time of a public-transport route, in seconds.
+// AMap returns one or two trains per route, not the timetable (measured 2026-12-22: 北京西 → 石家庄 has a fast train every
+// few minutes from 07:00, AMap gives only the 18:37 and 20:07 ones at any query time). So the departure of the first
+// train says nothing about waiting: people leave home to match their train. The first train costs a fixed station
+// allowance, as in AMap's own totals (29–30 minutes in 13 of 13 routes). Only a change to a later train is a real wait.
 // A clock without a service date is a conditional estimate, never booking evidence.
 const DAY=86400;
 const valid=n=>Number.isFinite(n)&&n>=0;
@@ -12,53 +16,52 @@ const date=s=>{
   const d=Date.parse(s+'T00:00Z');
   return Number.isFinite(d)&&new Date(d).toISOString().startsWith(s)?d/1000:null;
 };
-export function routeTiming(route,start,buffer,lead=0){
+export function routeTiming(route,buffer){
   const legs=route.legs||[],first=legs.findIndex(l=>l.mode==='铁路');
   if(!valid(route.duration))return null;
   const waits=legs.map(()=>0),rides=legs.map(l=>l.duration);
-  const day=date(start?.slice(0,10)),origin=clock(start?.slice(11));
-  let elapsed=0,kind='clock',bound=day!=null&&origin!=null&&start[10]==='T';
+  // now: seconds since midnight of the first train's day; null while no clock is known.
+  let elapsed=0,now=null,kind=first<0?'estimate':'clock';
+  const day=date(legs[first]?.departureDate);
   for(const [i,l] of legs.entries()){
     if(l.mode!=='铁路'){
-      if(!valid(l.duration)){kind='estimate';bound=false;}
-      else elapsed+=l.duration;
+      if(valid(l.duration)){elapsed+=l.duration;if(now!=null)now+=l.duration;}
+      else{kind='estimate';now=null;}
       continue;
     }
     const dep=clock(l.departureTime),arr=clock(l.arrivalTime);
     const depDay=date(l.departureDate),arrDay=date(l.arrivalDate);
-    if(!bound||dep==null||l.departureDate&&depDay==null){
-      kind='estimate';bound=false;
-      if(valid(l.duration))elapsed+=l.duration;
+    const known=dep!=null&&(!l.departureDate||depDay!=null)&&(i===first||now!=null);
+    if(i===first){waits[i]=buffer;now=known?dep:null;}
+    else if(known){
+      // Only advance the day after an actual midnight crossing or an explicit date.
+      // A missed train cannot be assumed to run tomorrow.
+      const depart=(depDay==null||day==null?Math.floor(now/DAY)*DAY:depDay-day)+dep;
+      if(depart-now<buffer)return null;
+      waits[i]=depart-now;now=depart;
+    }
+    if(!known){
+      kind='estimate';now=null;
+      if(valid(l.duration))elapsed+=waits[i]+l.duration;
       continue;
     }
-    const now=origin+lead+elapsed;
-    // Only advance the day after an actual midnight crossing or an explicit date.
-    // A missed train cannot be assumed to run tomorrow.
-    const depart=(depDay==null?Math.floor(now/DAY)*DAY:depDay-day)+dep;
-    if(depart-now<buffer)return null;
-    waits[i]=depart-now;
-    elapsed+=waits[i];
     if(arr!=null&&(!l.arrivalDate||arrDay!=null)){
-      let end=(arrDay==null?Math.floor(depart/DAY)*DAY:arrDay-day)+arr;
-      if(arrDay==null&&end<depart)end+=DAY;
-      if(end<=depart)return null;
-      rides[i]=end-depart;
+      let end=(arrDay==null||day==null?Math.floor(now/DAY)*DAY:arrDay-day)+arr;
+      if((arrDay==null||day==null)&&end<now)end+=DAY;
+      if(end<=now)return null;
+      rides[i]=end-now;
       if(valid(l.duration)&&Math.abs(l.duration-rides[i])>=60){
         kind='estimate';
         rides[i]=Math.max(l.duration,rides[i]);
       }
     }else kind='estimate';
-    if(!valid(rides[i]))bound=false;
-    else elapsed+=rides[i];
+    elapsed+=waits[i];
+    if(valid(rides[i])){elapsed+=rides[i];now+=rides[i];}
+    else now=null;
   }
-  if(first<0||!bound)kind='estimate';
-  // The provider total can already contain some or all waits. Keep any
-  // unexplained excess once, without moving scheduled departures.
-  const rawGap=Math.max(0,route.duration-legs.reduce((s,l)=>s+(l.duration||0),0));
-  const bufferSeconds=first>=0&&!waits[first]&&clock(legs[first].departureTime)==null?Math.max(0,buffer-rawGap):0;
-  const seconds=Math.max(route.duration+bufferSeconds,elapsed);
-  const extra=seconds-elapsed;
-  return {kind,seconds,waits,rides,extra,bufferSeconds};
+  // AMap's total may hold more than its legs and our waits: keep that excess once.
+  const seconds=Math.max(route.duration,elapsed);
+  return {kind,seconds,waits,rides,extra:seconds-elapsed,allowance:first<0?0:buffer};
 }
 
 export function summarizeLeg(leg,hours){
@@ -70,33 +73,32 @@ export function summarizeLeg(leg,hours){
   Object.assign(leg,{fastest,fastSeconds,fits:fastSeconds!=null&&!(fastest==='transit'&&uncertain)&&Math.round(fastSeconds/60)<=hours*60});
 }
 
-// Old snapshots have only the chosen route. Never reconstruct discarded alternatives.
-// railSeconds is the retained prefix before changing to a taxi, or the entire
-// transit route if it ends at a different station after a bus/walk.
+// Saved results are re-timed when they were computed by an older rule: before 0.8.6 there was no timing, and 0.8.6 counted
+// waiting from 08:00 (its timing has a bufferSeconds field). They hold only the chosen route, so discarded alternatives
+// are never reconstructed. With a taxi from the arrival stop, only the legs up to the last train count.
 export function refreshRecordedTrip(x,input,hours){
   let changed=false;
   for(const [part,back] of [[x.leg,false],[x.back,true]]){
     const t=part?.transit,r=t?.routes?.[0];
-    if(!t||!(t.rail||t.via==='station'||r?.hasRail)||r?.timing)continue;
+    if(!t||!(t.rail||t.via==='station'||r?.hasRail)||r?.timing&&!('bufferSeconds' in r.timing))continue;
     t.rail=true;
     changed=true;
     const station=!back&&t.via==='station',lead=back?t.transferSeconds??0:0;
     const last=r?.legs?.findLastIndex(l=>l.mode==='铁路')??-1;
-    const truncated=station&&last>=0&&t.railSeconds<r.duration;
-    const used=truncated?{...r,legs:r.legs.slice(0,last+1),duration:t.railSeconds}:r;
-    const start=back?input?.returnAt:input?.departure;
+    const truncated=station&&last>=0&&(r.timing?r.timing.rides.length<r.legs.length:t.railSeconds<r.duration);
+    const after=truncated?r.legs.slice(last+1).reduce((n,l)=>n+(l.duration||0),0):0;
+    const used=truncated?{...r,legs:r.legs.slice(0,last+1),duration:Math.max(0,r.duration-after)}:r;
     const buffer=(input?.bufferMinutes??30)*60;
-    const timing=last>=0&&(!station||valid(t.transferSeconds))?routeTiming(used,start,buffer,lead):null;
+    const timing=last>=0&&(!station||valid(t.transferSeconds))?routeTiming(used,buffer):null;
     if(!timing){part.transit=null;part.railUnavailable=true;continue;}
     r.timing=timing;
     t.reference=true;
     t.seconds=timing.seconds+lead+(station?t.transferSeconds:0);
-    t.bufferSeconds=timing.bufferSeconds;
+    t.bufferSeconds=timing.allowance;
     if(station){
-      // Only restore a direct comparison when its source is the same saved route.
-      const matches=truncated&&start&&t.directSeconds===r.duration+Math.max(0,buffer-Math.max(0,r.duration-r.legs.reduce((s,l)=>s+(l.duration||0),0)));
-      t.directSeconds=matches?routeTiming(r,start,buffer)?.seconds??null:null;
-      t.railSeconds=timing.seconds-t.bufferSeconds;
+      // A direct comparison is kept only when its source is this saved route.
+      t.directSeconds=truncated?routeTiming(r,buffer)?.seconds??null:null;
+      t.railSeconds=timing.seconds-timing.allowance;
     }
   }
   if(changed&&x.leg)summarizeLeg(x.leg,hours);

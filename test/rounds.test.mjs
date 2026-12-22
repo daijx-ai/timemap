@@ -216,7 +216,7 @@ test('food rejects any 古镇 or 古村 name unless 古镇水乡 is also chosen'
 test('display names drop only scenic suffixes and keep a leading city name',()=>{
  for(const [name,city,want] of [['乐山大佛','乐山市','乐山大佛'],['开封城墙','开封市','开封城墙'],['洛阳古墓博物馆','洛阳市','洛阳古墓博物馆'],['唐山南湖旅游景区','唐山市','唐山南湖'],['黄山风景区','黄山市','黄山'],
   ['丽江古城','丽江市','丽江古城'],['大同古城','大同市','大同古城'],['西安城墙','西安市','西安城墙'],['天津之眼','天津市','天津之眼'],['苏州博物馆','苏州市','苏州博物馆'],['南京博物院','南京市','南京博物院'],['嘉峪关关城','嘉峪关市','嘉峪关关城'],
-  ['苏州同里古镇旅游区','苏州市','苏州同里古镇'],['杭州西湖风景名胜区','杭州市','杭州西湖'],['舟山普陀山风景区','舟山市','舟山普陀山'],['灵山胜境','无锡市','灵山胜境'],['景区','无锡市','景区']])assert.equal(displayName(name,city),want,name);
+  ['苏州同里古镇旅游区','苏州市','苏州同里古镇'],['杭州西湖风景名胜区','杭州市','杭州西湖'],['舟山普陀山风景区','舟山市','舟山普陀山'],['灵山胜境','无锡市','灵山胜境'],['少林景区','郑州市','少林景区'],['法门文化景区','宝鸡市','法门文化景区'],['青秀山景区','南宁市','青秀山'],['景区','无锡市','景区']])assert.equal(displayName(name,city),want,name);
 });
 test('card names use the AI short name only when AMap names it longer',async()=>{
  const rows=[row('苏州同里古镇旅游区',{cityname:'苏州市',citycode:'0512',location:'120.72,31.16'}),row('乐山大佛',{cityname:'乐山市',citycode:'0833',location:'120.50,31.50'})];
@@ -276,6 +276,10 @@ test('one place is not recommended twice in a round',async()=>{
  const two=[hz('甲街','120.169895,30.240584'),hz('乙街','120.197900,30.240584')];
  const r3=await planSpots(planArgs(categoryAmap(two),fakeLlm({candidates:[{spot:'甲街',city:'杭州',style:'food'},{spot:'乙街',city:'杭州',style:'food'}]}),{prefs:food}));
  assert.equal(r3.spots.length,2);
+ // Live 西安 2026-12-22: 少林寺 (AI) and 少林景区 (AMap fill), 2.4 km apart, were two of six cards.
+ const temples=[hz('少林寺','112.941373,34.507029',{typecode:'110205',tags:[]}),hz('少林景区','112.949076,34.486349',{typecode:'110202',tags:[]})];
+ const r4=await planSpots(planArgs(categoryAmap(temples),fakeLlm({candidates:temples.map(p=>({spot:p.name,city:'杭州',style:'classic'}))}),{origin:{name:'洛阳',location:'112.45,34.62',citycode:'0379',adcode:'410300'},prefs:{...prefs,styles:['classic']}}));
+ assert.deepEqual(r4.spots.map(x=>x.spot.amapName),['少林寺']);
 });
 // Live 广州: 罗浮山 had the 5A badge and the AI text “4A级国家风景名胜区”.
 test('the AI highlight never states an A level; world heritage stays',async()=>{
