@@ -1,7 +1,7 @@
-import {refreshRecordedTrip} from './timing.js?v=0.9.0';
-import {InteractiveMap} from './map.js?v=0.9.0';
-import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.9.0';
-import {examplesFor} from './examples.js?v=0.9.0';
+import {refreshRecordedTrip} from './timing.js?v=0.9.1';
+import {InteractiveMap} from './map.js?v=0.9.1';
+import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.9.1';
+import {examplesFor} from './examples.js?v=0.9.1';
 const $=s=>document.querySelector(s);
 // Compact layout, shared with style.css (contract C1): phones, portrait tablets up to 899px and short landscape screens.
 const COMPACT_MQ='(max-width:899px), (orientation:landscape) and (max-height:500px)';const isCompact=()=>matchMedia(COMPACT_MQ).matches;
@@ -850,7 +850,7 @@ async function openExample(){
   // Do not let a pending keystroke send a search or replace the recording after the switch.
   state.searchSeq.origin++;state.searchSeq.direct++;
   try{
-    const response=await fetch('/examples/xian.json?v=0.9.0');
+    const response=await fetch('/examples/xian.json?v=0.9.1');
     if(!response.ok)throw new Error('example unavailable');
     const s=await response.json();
     if(load!==exampleLoad)return null;
@@ -900,11 +900,12 @@ let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);
 document.querySelectorAll('.map-pick').forEach(el=>el.remove());
 connectionStatus();refreshSaved();
 updateAskOrigin();prefsChanged();
-// A shared recording opens without loading the provider SDK, querying routes or asking for location.
+// A shared recording opens first, without querying routes or asking for location; then its map loads by itself (a judge
+// following the link saw a blank panel with "加载地图", 2026-12-22). If the map fails, the recording stays readable.
 if(state.mapDeferred){
   $('#map-empty').classList.add('map-prompt');
   $('#map-empty h3').textContent='先看看这次实测';
   $('#map-empty .empty-description').textContent='展开「怎么去」看路线，或加载地图查看位置。';
   $('#retry-map').textContent='加载地图';
-  followExampleLink();
+  followExampleLink().then(()=>{if(state.mapDeferred&&state.session)startMap();});
 }else{startMap();api('/api/status').catch(e=>feedback(e.message,true));}
