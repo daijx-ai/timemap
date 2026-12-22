@@ -60,7 +60,7 @@ await say('结果像时刻表一样排好。地图和下方的时间轴，标出
 let rail='';for(const n of await p.$$eval('#results .spot-card:not(.rejected)',x=>x.filter(c=>!c.closest('.over-group')&&/高铁/.test(c.querySelector('.way')?.textContent||'')).map(c=>c.dataset.key))){await open(n);if(/^车次/.test(await p.textContent(card(n)+' .how > summary'))){rail=n;break;}}
 if(!rail)throw new Error('这次没有坐一趟高铁能到的地方，重录');
 await say('坐高铁去，乘车时间和票价按当天多数车算，不拿最快的那趟充数。',6500);
-await click(p.locator(card(rail)+' .how > summary'));
+await top(card(rail)+' .split');await click(p.locator(card(rail)+' .how > summary'));
 await p.waitForFunction(s=>document.querySelectorAll(s+' .trains').length>0&&!document.querySelector(s+' .trains-slot .waiting, '+s+' .return-slot > .waiting'),card(rail),{timeout:40000});
 console.log('trains',rail,await p.$$eval(card(rail)+' .trains',x=>x.map(u=>u.children.length).join('+')));
 await top(card(rail)+' .how-title');await say('早上 8 点出门，算上去车站和进站，还赶得上哪几趟，几点到、多少钱。',7500);
