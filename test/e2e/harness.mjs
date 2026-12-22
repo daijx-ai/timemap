@@ -35,7 +35,9 @@ export async function prepare(context){
     const f=path.join(PUB,decodeURIComponent(new URL(route.request().url()).pathname).replace(/\/$/,'/index.html'));
     return fs.existsSync(f)?route.fulfill({path:f}):route.continue();
   });
+  // AMap draws with WebGL on Windows, macOS, iOS and Android only; its own switch turns it on for a Linux CI machine.
   if(process.env.GL==='1')await context.addInitScript(()=>{
+    window.forceWebGL=true;
     const get=HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext=function(type,o){return get.call(this,type,/webgl/.test(type)?{...o,failIfMajorPerformanceCaveat:false}:o);};
     for(const C of [self.WebGLRenderingContext,self.WebGL2RenderingContext]){if(!C)continue;const par=C.prototype.getParameter;C.prototype.getParameter=function(p){return p===37446?'ANGLE (Apple, Apple M2, OpenGL 4.1)':p===37445?'Google Inc. (Apple)':par.call(this,p);};}

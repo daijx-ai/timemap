@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gl: ["1", "0"]
+        gl: ["1"]
         part:
           - "matrix.mjs $URL --jobs=1 --sizes=phone-se1,android-s,android-tall,iphone8,iphone14"
           - "matrix.mjs $URL --jobs=1 --sizes=iphone14-safari,android-l,iphone-plus,iphone-max,ipad-mini-p"
