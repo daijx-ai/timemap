@@ -1,6 +1,6 @@
 // Drives the live site for the contest recording; ffmpeg records the screen. Captions and the pointer are drawn on the page.
 import {chromium} from 'playwright';import fs from 'node:fs';
-const b=await chromium.launch({headless:false,args:['--kiosk','--window-position=0,0','--window-size=1920,1080','--force-device-scale-factor=1.25','--hide-scrollbars','--disable-infobars','--ignore-gpu-blocklist']});
+const b=await chromium.launch({headless:false,args:['--kiosk','--window-position=0,0','--window-size=1920,1080','--force-device-scale-factor=1.25','--hide-scrollbars','--disable-infobars','--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--ignore-gpu-blocklist']});
 const p=await(await b.newContext({viewport:null,locale:'zh-CN'})).newPage();p.setDefaultTimeout(60000);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),t0=Date.now(),log=[];
 const ui=()=>p.evaluate(()=>{

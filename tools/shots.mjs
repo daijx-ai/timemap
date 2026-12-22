@@ -1,7 +1,7 @@
 // Screenshots of the recorded 西安 example on the live site, for the contest document.
 import {chromium} from 'playwright';import fs from 'node:fs';
 const U='https://timemap.daijx.com/',out='media/';fs.mkdirSync(out,{recursive:true});
-const b=await chromium.launch();
+const b=await chromium.launch({args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--ignore-gpu-blocklist']});
 const ready=async p=>{await p.waitForSelector('#map-sdk .pin',{timeout:90000});await p.waitForFunction(()=>[...document.querySelectorAll('.spot-card img')].every(i=>!i.offsetParent||i.complete&&i.naturalWidth),null,{timeout:60000}).catch(()=>console.log('照片未全部加载'));await p.waitForTimeout(12000);};
 const shot=(p,n)=>p.screenshot({path:out+n+'.jpg',type:'jpeg',quality:88});
 {const p=await(await b.newContext({viewport:{width:1440,height:900},deviceScaleFactor:2,locale:'zh-CN'})).newPage();p.setDefaultTimeout(90000);
