@@ -25,4 +25,6 @@ jobs:
         with:
           node-version: 22
       - run: sudo apt-get install -y -q fonts-noto-cjk && npm i --no-save playwright && npx playwright install --with-deps chromium
+      # Without this the runner has no WebGL and AMap falls back to its old whole-level zoom, unlike any current browser.
+      - run: sed -i "s/chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})/chromium.launch({args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--ignore-gpu-blocklist']})/" test/e2e/*.mjs && grep -c unsafe-swiftshader test/e2e/matrix.mjs
       - run: node test/e2e/${{ matrix.run }}
