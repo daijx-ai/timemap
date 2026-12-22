@@ -1,0 +1,28 @@
+# Layout and interaction checks on every window size, against the live site. API answers are recorded; only the map is real.
+name: ui
+on:
+  workflow_dispatch:
+  push:
+    branches: [daijx-ai/ui-check]
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: layout-phone, run: "matrix.mjs $URL --jobs=1 --sizes=phone-se1,android-s,android-tall,iphone8,iphone14,iphone14-safari,android-l,iphone-plus,iphone-max"}
+          - {name: layout-land, run: "matrix.mjs $URL --jobs=1 --sizes=phone-land-se,phone-land-s,phone-land,phone-land-max,ipad-mini-p,ipad-p,ipad-air-p,ipad-pro11-p,ipad-l"}
+          - {name: layout-desktop, run: "matrix.mjs $URL --jobs=1 --sizes=ipad-air-l,ipad-pro-p,edge-760,edge-761,narrow-900,laptop-1280,laptop-1366,mac-1440,fhd-1920,qhd-2560"}
+          - {name: labels, run: "labels.mjs $URL"}
+          - {name: sticky, run: "sticky.mjs $URL"}
+          - {name: flows, run: "flows.mjs $URL --jobs 2 --flow example,rows,reframe --size phone-se1,iphone14,phone-land,ipad-p,edge-761,laptop-1280,mac-1440"}
+    env:
+      URL: https://timemap.daijx.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get install -y -q fonts-noto-cjk && npm i --no-save playwright && npx playwright install --with-deps chromium
+      - run: node test/e2e/${{ matrix.run }}
