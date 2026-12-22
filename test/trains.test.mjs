@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import {Trains,parseTrains} from '../lib/trains.mjs';
 import {createHandler} from '../lib/app.mjs';
 import {catchable} from '../public/timing.js';
@@ -52,4 +54,19 @@ test('the same stations and day are paid for once; the day has a ceiling; a fail
   kv.delete('trains|甲北|乙东|2026-12-26');answer=()=>new Response('no balance secret-key',{status:403});
   await assert.rejects(()=>make().find(q),e=>e.code==='TRAINS_UNAVAILABLE'&&!e.message.includes('secret'));assert.equal(kv.has('trains|甲北|乙东|2026-12-26'),false);
   kv.set('trains-used|2026-12-22',60);await assert.rejects(()=>make().find(q),{code:'TRAINS_LIMIT'});assert.equal(calls,2);
+});
+
+// Every card draws "怎么去" while it is still closed. 2026-12-22: that drawing alone paid for a lookup per rail place.
+test('drawing a card asks for no trains; opening its details asks once',async()=>{
+  const source=fs.readFileSync(new URL('../public/app.js',import.meta.url),'utf8'),a=source.indexOf('function leaveNote('),b=source.indexOf('const ROUGH_TEXT',a);
+  assert.ok(a>=0&&b>a,'leaveNote … fillTrains moved: update this slice');
+  const calls=[],slots=[];
+  const ctx=vm.createContext({state:{session:{}},isRecording:()=>false,railClock:()=>'09:00–10:00',duration:String,money:String,icon:()=>null,catchable,Map,Math,
+    node:(tag,attrs={},...children)=>{const e={tag,children,append(...v){this.children.push(...v);},replaceChildren(...v){this.children=v;}};if(attrs.class==='trains-slot')slots.push(e);return e;},
+    api:async(path,body)=>{calls.push([path,body.from,body.to,body.date]);return {trains:[T('G5','09:30','10:30')]};}});
+  vm.runInContext(source.slice(a,b),ctx);
+  const transit={routes:[{timing:{kind:'clock',waits:[1800]},legs:[{mode:'铁路',...leg,duration:3600}]}]},details={querySelectorAll:()=>slots};
+  ctx.leaveNote(transit,'2026-12-26T08:00');assert.deepEqual(calls,[]);
+  ctx.showTrains(details);ctx.showTrains(details);await new Promise(setImmediate);
+  assert.deepEqual(calls,[['/api/trains','甲北站','乙东站','2026-12-26']]);assert.equal(slots[0].children[1].tag,'ul');
 });
