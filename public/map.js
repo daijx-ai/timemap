@@ -210,7 +210,7 @@ export class InteractiveMap {
       const [dx,dy]=free||[-lw/2,-10-lh];
       // Offsets count from the square's corner: the button is 12px wide and centred on the place.
       label.style.left=`${Math.round(dx+6)}px`;label.style.top=`${Math.round(dy+6)}px`;
-      if(free)taken.push([x+dx-2,y+dy,x+dx+lw+2,y+dy+lh]);else if(pin.rank)el.classList.add('quiet');
+      if(free)taken.push([x+dx-6,y+dy-1,x+dx+lw+6,y+dy+lh+1]);else if(pin.rank)el.classList.add('quiet');
     }
   }
   resize() {

@@ -19,7 +19,7 @@ function announce(text){const sr=$('#sr-status');if(sr&&text)sr.textContent=text
 function feedback(text,error=false){clearTimeout(toastTimer);$('#feedback').textContent=text;$('#feedback').classList.toggle('error',error);announce(text);if(text&&!error)toastTimer=setTimeout(()=>{$('#feedback').textContent='';},6000);}
 async function api(path,data){let response;try{response=await fetch(path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}catch{throw new Error('网络连接失败，请检查网络后重试。');}let body;try{body=await response.json();}catch{throw new Error('服务返回了无法读取的内容，请重试。');}if(!response.ok){const err=new Error(body.error?.message||'请求失败。');err.code=body.error?.code;throw err;}return body;}
 // The same recovery is available whether AMap stops while choosing places, looking up a route, or returning.
-function exampleButton(){return node('button',{type:'button',class:'example-open',onclick:showExample},'看这次实测');}
+function exampleButton(){return node('button',{type:'button',class:'example-open',onclick:showExample},'看这个例子');}
 function providerLimitFeedback(message){feedback(message,true);$('#feedback').append(' ',exampleButton());}
 // Only hides the notice: it is shown by onError when the map really fails, not while it is still loading.
 function connectionStatus(){if(mapView.ready)$('#connection-notice').hidden=true;}
@@ -210,6 +210,7 @@ function showPrefs(p){
   Object.assign(prefs,{styles:[...(p.styles?.length?p.styles:['classic'])],days:DAYS_LABEL[p.days]?p.days:'weekend',hours:p.hours||DAY_HOURS[p.days]||3,mode:MODE_LABEL[p.mode]?p.mode:'any'});
   syncStyleCards();pressSeg('days',prefs.days);pressSeg('hours',prefs.hours);pressSeg('mode',prefs.mode);prefsChanged();
 }
+document.querySelectorAll('[data-done]').forEach(b=>b.addEventListener('click',()=>{const w=b.closest('[data-panel]').dataset.panel;openPanel(null);document.querySelector(`[data-word="${w}"]`).focus({preventScroll:true});}));
 const currentPrefs=()=>({...prefs,styles:[...prefs.styles],note:$('#ask-input').value.trim()});
 $('#ask-input').addEventListener('input',prefsChanged);
 // Whether the sentence still says what the results on screen were found for.
@@ -363,6 +364,7 @@ const railWord=t=>{const n=trainsOf(t)??t?.routes?.[0]?.legs?.filter(l=>l.mode==
 // "高铁+打车" like the station routes, and its fare includes that taxi.
 const withTaxi=t=>!!t?.routes?.[0]?.legs?.some(l=>l.mode==='出租车');
 const clockOf=at=>at?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(at)):'';
+const whenOf=at=>{const day=v=>new Date(v+8*3600000).toISOString().slice(0,10),d=day(Date.parse(at));return (d===day(Date.now())?'':md(d)+' ')+clockOf(at);};
 const TRANSIT_TEXT=t=>!t?'公共交通':t.via==='station'||t.rail&&withTaxi(t)?(railWord(t)==='火车'?'火车+打车':'高铁+打车'):t.rail?railWord(t):'公共交通';
 // A slow answer keeps its real name: G, C and D trains are never called "慢车" (live 2026-12-10: G3078 to 惠州北 was).
 function transitName(l,prefMode){const t=l.transit;if(isSlow(l))return t.rail?TRANSIT_TEXT(t):'公交换乘';if(prefMode==='rail'&&t.rail===false)return '公共交通（没查到高铁）';return TRANSIT_TEXT(t);}
@@ -424,19 +426,25 @@ function renderSession(fit=false){
   const when=(r.input?.departure||s.input?.departure)?.slice(0,10);
   $('#result-meta').textContent=[when?`${md(when)} ${weekday(when)}出发`:'出发日期未记录',s.direct?'':`${live} 个地方`,r.number>1?`第 ${r.number} 轮`:''].filter(Boolean).join(' · ');
   const head=[];
-  if(isRecording(s))head.push(node('p',{class:'record-note'},'这是 2026-12-22 的高德记录，路线和天气没有更新。'));
-  else if(state.savedRound===r)head.push(node('p',{class:'record-note'},s.readOnly&&!r.prefs?'旧记录，没有保存这一轮的条件，按最后一轮的条件显示。':'之前查过的结果，出发前请重新查一次。'));
+  // An old result says so, and what to do about it is right there.
+  if(isRecording(s))head.push(node('p',{class:'record-note'},'这是 2026-12-22 查好的例子，不是最新的。',node('button',{type:'button',onclick:()=>{openPanel('origin');sideTop();$('#ask-origin-input').focus({preventScroll:true});}},'换成我的出发地')));
+  else if(state.savedRound===r)head.push(node('p',{class:'record-note'},...(s.readOnly&&!r.prefs?['旧记录，没有保存这一轮的条件，按最后一轮的条件显示。']:s.readOnly||s.direct?['之前查过的结果，出发前请重新查一次。']:['之前查过的结果，路况和车次会变。',node('button',{type:'button',onclick:()=>$('#ask-form').requestSubmit()},'重新查一次')])));
   if(!s.direct&&r.summary!==null){
     const timed=r.spots.some(x=>x.status!=='rejected'&&x.leg&&pick(s,x).seconds!=null);
     const line=r.summary||(timed?'':'这批都没查到可用的单程时间，换个方向或放宽条件再试试。');
     if(line)head.push(node('p',{class:'summary-line'},line));
     const relaxers=noFitActions(s,r);if(relaxers)head.push(relaxers);
   }
-  $('#results').replaceChildren(...head,...groupedCards(s,r),...(s.direct||unsettled(r)?[]:[aboutRound(s,r)].filter(Boolean)));
+  $('#results').replaceChildren(...head,...groupedCards(s,r),...(unsettled(r)?[]:[driveNote(s,r),s.direct?null:aboutRound(s,r)].filter(Boolean)));
   const g=$('#results details.over-group');
   if(g&&(overOpen||g.querySelector('.spot-card.active')))g.open=true;
   for(const card of document.querySelectorAll('#results .spot-card'))if(openKeys.has(card.dataset.key)){const d=card.querySelector('details.how');if(d){d.dataset.restored='1';d.open=true;fillReturn(Number(card.dataset.i),d);}}
   renderNextRound();updateSend();liveMap(true,fit);
+}
+// The day in the heading is the day of the trip; a drive is timed with the traffic of the moment it was looked up.
+function driveNote(s,r){
+  const at=r.spots.filter(x=>x.leg&&pick(s,x).mode==='drive').map(x=>x.leg.drive?.at).filter(Boolean).sort().at(-1);
+  return at?node('p',{class:'fineprint list-note'},`自驾按 ${whenOf(at)} 的路况算，出发那天可能更久。`):null;
 }
 // How the list came about: what the AI proposed, what AMap turned away and why. Below the list, for whoever asks.
 function aboutRound(s,r){
@@ -503,7 +511,7 @@ function weatherOf(r,name){
   const w=r.weather?.find(x=>x.name===name);if(!w)return null;
   const days=Array.isArray(w.days)?w.days:[];
   if(!days.length)return {parts:[['天气暂时查不到，出发前再看一次',false]],wet:false};
-  if(w.outside)return {parts:[['出发那天还没有预报，近几天：',false],...days.map(d=>[dayText(d),true])],wet:false};
+  if(w.outside)return {parts:[[state.savedRound===r||isRecording(state.session)?'查的时候还没有出发那天的预报，只有：':'出发那天还没有预报，近几天：',false],...days.map(d=>[dayText(d),true])],wet:false};
   return {parts:[...days.map(d=>[dayText(d),true]),...(w.partial?[['之后几天还没有预报',false]]:[])],wet:days.some(d=>/雨|雪/.test(`${d.day}${d.night}`))};
 }
 const pad=n=>String(n).padStart(2,'0');
@@ -536,7 +544,7 @@ function openedNode(x,i,p){
     !p.fits&&x.straightKm>=400&&(x.straightKm>=500||sec>=8*3600)?node('p',{class:'fineprint'},'这么远，坐飞机可能更快（暂不含航班）。',node('a',{href:'https://flights.ctrip.com/',target:'_blank',rel:'noreferrer'},'查机票')):null,
     w?node('p',{class:'weather'},...w.parts.flatMap(([text,keep],k,a)=>[k&&a[k-1][1]?(keep?'，':'；'):'',node('span',{class:keep?'nb':null},text)])):null,
     node('div',{class:'spot-actions'},
-      node('details',{class:'how',ontoggle:e=>{const d=e.target;if(d.dataset.restored){delete d.dataset.restored;return;}if(d.open){fillReturn(i,d);revealDetails(d);}}},node('summary',{},rail?'每一段和当天车次':'路线和返程'),detailNode(x)),
+      node('details',{class:'how',ontoggle:e=>{const d=e.target;if(d.dataset.restored){delete d.dataset.restored;return;}if(d.open){fillReturn(i,d);revealDetails(d);}}},node('summary',{},listsTrains(s,x,p)?'车次、路线和返程':'路线和返程'),detailNode(x)),
       s.direct||s.readOnly?null:node('button',{type:'button',class:liked?'on':null,'data-act':'like','aria-pressed':String(liked),onclick:()=>react(i,'like')},liked?'已喜欢这类':'喜欢这类'),
       s.direct||s.readOnly?null:node('button',{type:'button','data-act':'reject',onclick:()=>react(i,'reject')},'不想去')));
 }
@@ -594,7 +602,7 @@ function transitItems(t){
     route={duration:t.railSeconds,legs:[{mode:'步行',duration:t.accessSeconds},{mode:'铁路',...rl,duration:rl.seconds},...(t.afterSeconds?[{mode:'公交',name:asStation(rl.to)+'到'+arrive,duration:t.afterSeconds}]:[])]};
   }
   if(!route?.legs?.length)return null;
-  const taxi={sec:t.transferSeconds,part:'after',label:'打车',render:v=>stepRow(arrive+'打车到景区',`约 ${duration(v-600)}，另留 10 分钟换乘`)};
+  const taxi={sec:t.transferSeconds,part:'after',label:'换乘打车',render:v=>stepRow(arrive+'打车到景区',`约 ${duration(v-600)}，另留 10 分钟换乘`)};
   return routeItems(route,{endName:arrive,tail:[taxi],station:t.bufferSeconds??0,compact:true});
 }
 const hasTrain=route=>(route?.legs||[]).some(g=>g.mode==='铁路');
@@ -629,9 +637,13 @@ function leaveNote(t,start,lead=0,from='出门'){
   const source=node('span',{},t.typical?'':'这里按较快的车次算，多数车会更久，班次请查 12306。'),slot=node('div',{class:'trains-slot'});
   // Each lookup is paid for and every card is drawn with its details closed, so the lookup waits for showTrains.
   // One change of trains needs two timetables that fit together: leave that to 12306.
-  if(start&&!isRecording(state.session)&&r.legs.filter(v=>v.mode==='铁路').length===1)slot.fill=()=>fillTrains(slot,l,start,before,from);
-  return node('div',{},node('p',{class:'subtext'},`开车前约 ${duration(before)}${from}。`,source),slot);
+  if(start&&!isRecording(state.session)&&oneTrain(r))slot.fill=()=>fillTrains(slot,l,start,before,from);
+  // Rounded up to five minutes: "1 小时 1 分" claims more than anyone knows about a trip to the station.
+  return node('div',{},node('p',{class:'subtext'},`发车前约 ${duration(Math.ceil(before/300)*300)}${from}。`,source),slot);
 }
+const oneTrain=r=>r?.legs?.filter(v=>v.mode==='铁路').length===1;
+// Whether the opened line will ask for the day's trains (leaveNote), so that its name promises what it holds.
+function listsTrains(s,x,p){const r=x.leg?.transit?.routes?.[0];return p.mode==='transit'&&!isRecording(s)&&r?.timing?.kind==='clock'&&oneTrain(r);}
 const trainJobs=new Map();
 function showTrains(details){for(const slot of details.querySelectorAll('.trains-slot')){const fill=slot.fill;slot.fill=null;fill?.();}}
 async function fillTrains(slot,leg,start,before,from){
@@ -666,7 +678,7 @@ function compareNode(l,p,{mode:prefMode,hours}){
   const t=l.transit,d=l.drive,over=way=>p.prefOver&&p.pref===way?`，超过你设的 ${hours} 小时`:'';
   const tLine=!t||t.seconds==null?'公共交通没查到':isSlow(l)?(t.rail?`${TRANSIT_TEXT(t)} ${about(t)}，比自驾慢很多`:`高德只查到约 ${duration(t.seconds)} 的公交换乘，直达大巴以客运站为准`)
     :`${transitName(l,prefMode)} ${about(t)}${over('transit')}${t.fare!=null?`，${t.via!=='station'&&withTaxi(t)?'含打车':'车票'}约 ${money(t.fare)}${t.via==='station'?'（不含打车）':''}`:''}`;
-  const dLine=!d||d.seconds==null?'自驾没查到':`自驾 约 ${duration(d.seconds)}${d.at?`（${clockOf(d.at)} 的路况）`:''}${over('drive')}${d.tolls?`，过路费 ${money(d.tolls)}`:''}`;
+  const dLine=!d||d.seconds==null?'自驾没查到':`自驾 约 ${duration(d.seconds)}${d.at?`（按 ${whenOf(d.at)} 的路况）`:''}${over('drive')}${d.tolls?`，过路费 ${money(d.tolls)}`:''}`;
   const lines=[node('p',{class:p.mode==='transit'?'chosen':null},tLine),node('p',{class:p.mode==='drive'?'chosen':null},dLine)];
   return node('div',{class:'how-compare'},...(p.mode==='drive'?lines.reverse():lines));
 }
@@ -690,8 +702,8 @@ function isRecording(s){return s?.id==='example-xian-2026-12-22'&&s.rounds.lengt
 // never so far that the line just pressed leaves the top.
 function revealDetails(d){
   const sc=$('#side'),body=d.querySelector('.how-body')?.getBoundingClientRect(),toggle=d.querySelector('summary')?.getBoundingClientRect();if(!body||!toggle)return;
-  const box=sc.getBoundingClientRect();
-  const by=Math.min(Math.min(body.top+200,body.bottom)-box.bottom,toggle.top-box.top-8);
+  const box=sc.getBoundingClientRect(),name=d.closest('.spot-card')?.querySelector('.spot-pick')?.offsetHeight||0;// stays on top
+  const by=Math.min(Math.min(body.top+200,body.bottom)-box.bottom,toggle.top-box.top-name-8);
   if(by>0)sc.scrollBy({top:by,behavior:reduced()?'auto':'smooth'});
 }
 async function fillReturn(i,details){
@@ -883,11 +895,11 @@ async function openExample(){
     if(load!==exampleLoad)return null;
     if(!s?.origin?.name||!Array.isArray(s.rounds)||!isRecording(s)||!s.rounds[0].spots?.length||s.rounds[0].spots.some(x=>!x?.spot?.name||!x.leg))throw new Error('invalid example');
     normalizeSession(s);
-    openSession(s,'这是 2026-12-22 的高德记录。');return true;
-  }catch{if(load!==exampleLoad)return null;feedback('示例没打开，请再点“看这次实测”重试，或选出发地重新查询。',true);return false;}
+    openSession(s,'这是 2026-12-22 查好的例子。');return true;
+  }catch{if(load!==exampleLoad)return null;feedback('示例没打开，请再点“看这个例子”重试，或选出发地重新查询。',true);return false;}
 }
 function showExample(){
-  if(state.busy){feedback('正在查询，查完再打开实测。',true);return;}
+  if(state.busy){feedback('正在查询，查完再看例子。',true);return;}
   if(location.hash==='#xian')followExampleLink();else location.hash='xian';
 }
 async function followExampleLink(){

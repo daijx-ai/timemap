@@ -33,7 +33,7 @@ test('reload and unknown hashes do not silently restore an old saved trip',async
 });
 test('HTTP errors and malformed recordings leave a usable home and a retry message',async()=>{
   for(const response of [{ok:false,json:async()=>example},{ok:true,json:async()=>({error:'unavailable'})},{ok:true,json:async()=>({...example,rounds:[{spots:[]}]})}]){
-    const p=page({response});p.boot();await settle();assert.equal(p.opened,null);assert.equal(p.location.hash,'');assert.equal(p.hidden,1);assert.match(p.note,/再点“看这次实测”重试/);
+    const p=page({response});p.boot();await settle();assert.equal(p.opened,null);assert.equal(p.location.hash,'');assert.equal(p.hidden,1);assert.match(p.note,/再点“看这个例子”重试/);
     assert.deepEqual(p.calls,['/examples/xian.json?v=0.11.0']);
   }
 });

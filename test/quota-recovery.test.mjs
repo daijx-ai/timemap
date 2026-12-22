@@ -41,7 +41,7 @@ function page({code='PROVIDER_LIMIT',partial=false,planLimit=false}={}){
   vm.runInContext(recovery+rounds+retry+direct+back,context);
   return {context,state,s,calls,$,notes};
 }
-function recoveryShown(p){const f=p.$('#feedback');assert.match(f.textContent,/额度或频率受限/);assert.equal(f.error,true,'an error stays until the next message');assert.ok(f.children.some(x=>x?.tag==='button'&&x.children.includes('看这次实测')));}
+function recoveryShown(p){const f=p.$('#feedback');assert.match(f.textContent,/额度或频率受限/);assert.equal(f.error,true,'an error stays until the next message');assert.ok(f.children.some(x=>x?.tag==='button'&&x.children.includes('看这个例子')));}
 
 test('planning quota offers the recording before there are any route cards',async()=>{
   const p=page({planLimit:true});await p.context.runRound({});recoveryShown(p);
