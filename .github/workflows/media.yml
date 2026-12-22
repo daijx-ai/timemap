@@ -22,4 +22,4 @@ jobs:
           cat media/demo.log; exit $R
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: media, path: media}
+        with: {name: media, path: media, retention-days: 1}

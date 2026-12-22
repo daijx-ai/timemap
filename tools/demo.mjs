@@ -43,7 +43,7 @@ await say('麦积山石窟只有 270 公里，反而要约 3 小时 22 分，超
 await show(card('龙门石窟'));await say('时间花在哪？展开“怎么去”。',1200);
 await click(p.locator(card('龙门石窟')+' .how > summary'));await sleep(1500);await show(card('龙门石窟')+' .how-title','start');
 await say('去车站、进站 30 分钟、乘高铁、下车打车，每一段都列清楚。',7000);
-await say('高德每条路线只给一两趟车，所以这里按车程估算，当天班次请查 12306。',6500);
+await say('时间按高德给的车次估算。换成实时查询，还会列出当天赶得上哪几趟车。',6500);
 await show(card('龙门石窟')+' .return-slot','start');await say('返程也算好了。车站到景区的打车时间，同样来自高德路径规划。',6000);
 await say('现在换成自己的行程：从上海出发，周末两天。',800);
 if(await p.locator('#see-all').isVisible())await click('#see-all');
@@ -54,6 +54,15 @@ await click('#ask-send');await say('这一次是实时查询：AI 提议景点�
 await p.waitForFunction(()=>document.querySelector('#ask-log > p.done, #ask-log > p.warning, #ask-log > p.error'),null,{timeout:90000});await sleep(2500);
 await p.evaluate(()=>document.querySelector('#results')?.scrollTo?.({top:0}));
 await say('颜色就是单程时间，直线远而时间短的，标“看着远，其实近”。',7000);
+// Open the first place reached by one train: its details ask for that day's trains, out and back.
+const rail=await p.$$eval('#results .spot-card:not(.rejected)',x=>x.find(c=>!c.closest('.over-group')&&typeof c.querySelector('.trains-slot')?.fill==='function')?.dataset.key);
+if(!rail)throw new Error('这次没有坐一趟高铁能到的地方，重录');
+await show(card(rail));await say('坐高铁去，当天有哪些车？展开“怎么去”就查。',1200);await click(p.locator(card(rail)+' .how > summary'));
+await p.waitForFunction(s=>document.querySelectorAll(s+' .trains').length>0&&!document.querySelector(s+' .trains-slot .origin-searching, '+s+' .return-slot > .origin-searching'),card(rail),{timeout:40000});
+console.log('trains',rail,await p.$$eval(card(rail)+' .trains',x=>x.map(u=>u.children.length).join('+')));
+await show(card(rail)+' .trains');await say('早上 8 点出门，算上去车站和进站，还赶得上哪几趟，几点到、多少钱。',7500);
+if(await p.locator(card(rail)+' .return-slot .trains').count()){await show(card(rail)+' .return-slot .trains');await say('返程也一样。票价和余票，最后以 12306 为准。',5500);}
+await click(p.locator(card(rail)+' .how > summary'));if(await p.locator('#see-all').isVisible())await click('#see-all');
 const names=await p.$$eval('#results .spot-card:not(.rejected)',x=>x.filter(c=>!c.closest('.over-group')).map(c=>c.dataset.key));
 if(names[1]){await show(card(names[1]));await click(p.locator(card(names[1])+' button',{hasText:'喜欢这类'}));}
 if(names[2]){await show(card(names[2]));await click(p.locator(card(names[2])+' button',{hasText:'不想去'}));}
@@ -63,6 +72,6 @@ await say('再推一批时，会参考你的反馈，也不重复看过的地方
 await p.waitForFunction(()=>/查完了|没查到|没来得及/.test(document.querySelector('#ask-log > p.done, #ask-log > p.warning, #ask-log > p.error')?.textContent||''),null,{timeout:90000});await sleep(5500);
 await say('');const img=n=>'data:image/jpeg;base64,'+fs.readFileSync(`media/${n}.jpg`).toString('base64');
 await card0(`<img src="${img('mobile-open')}" style="height:660px;border-radius:26px;box-shadow:0 10px 40px #1b2b4a33"><img src="${img('mobile-results')}" style="height:660px;border-radius:26px;box-shadow:0 10px 40px #1b2b4a33"><div style="width:420px"><div style="font-size:36px;font-weight:800">手机上一样能用</div><div style="font-size:22px;line-height:1.9;margin-top:22px;color:#465b79">无需安装和登录<br>用当前位置或搜索出发地<br>路线可一键在高德地图打开</div></div>`);await sleep(8000);await drop();
-await card0('<div style="width:1000px"><div style="font-size:38px;font-weight:800">用到的高德开放平台能力</div><div style="font-size:23px;line-height:2.05;margin-top:22px;color:#324a6e">地点搜索 2.0：核对景点，取等级、评分和照片<br>公交路径规划 2.0：高铁和公交的时间、换乘和票价<br>驾车路径规划 2.0：自驾，以及从车站打车到景区<br>高德 MCP Server：出发那几天的天气<br>JS API 2.0：按时间上色的地图、标记和路线<br>另有关键字搜索、逆地理编码、行政区查询、坐标转换和 URI API</div></div>');await sleep(10000);await drop();
+await card0('<div style="width:1000px"><div style="font-size:38px;font-weight:800">用到的高德开放平台能力</div><div style="font-size:23px;line-height:2.05;margin-top:22px;color:#324a6e">地点搜索 2.0：核对景点，取等级、评分和照片<br>公交路径规划 2.0：高铁和公交的时间、换乘和票价<br>驾车路径规划 2.0：自驾，以及从车站打车到景区<br>高德 MCP Server：出发那几天的天气<br>JS API 2.0：按时间上色的地图、标记和路线<br>另有关键字搜索、逆地理编码、行政区查询、坐标转换和 URI API</div><div style="font-size:19px;margin-top:22px;color:#6b7d96">AI 提议用 DeepSeek，当天车次来自飞常准</div></div>');await sleep(10000);await drop();
 await card0('<div style="text-align:center"><div style="font-size:52px;font-weight:800">时间地图</div><div style="font-size:30px;margin-top:26px;color:#244fc1;font-weight:600">timemap.daijx.com</div></div>');await sleep(5000);
 fs.writeFileSync('media/captions.txt',log.map(x=>x.join('s ')).join('\n'));await b.close();console.log('demo ok',((Date.now()-t0)/1000).toFixed(0)+'s');
