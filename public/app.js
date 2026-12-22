@@ -1,14 +1,7 @@
-<<<<<<< HEAD
-import {refreshRecordedTrip} from './timing.js?v=0.9.2';
-import {InteractiveMap} from './map.js?v=0.9.2';
-import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.9.2';
-import {examplesFor} from './examples.js?v=0.9.2';
-=======
 import {refreshRecordedTrip,catchable} from './timing.js?v=0.10.0';
 import {InteractiveMap} from './map.js?v=0.10.0';
 import {duration,fitsWithin,contrastOf,pickMode,isSlow} from './format.js?v=0.10.0';
 import {examplesFor} from './examples.js?v=0.10.0';
->>>>>>> daijx-ai/trains
 const $=s=>document.querySelector(s);
 // Compact layout, shared with style.css (contract C1): phones, portrait tablets up to 899px and short landscape screens.
 const COMPACT_MQ='(max-width:899px), (orientation:landscape) and (max-height:500px)';const isCompact=()=>matchMedia(COMPACT_MQ).matches;
@@ -876,11 +869,7 @@ async function openExample(){
   // Do not let a pending keystroke send a search or replace the recording after the switch.
   state.searchSeq.origin++;state.searchSeq.direct++;
   try{
-<<<<<<< HEAD
-    const response=await fetch('/examples/xian.json?v=0.9.2');
-=======
     const response=await fetch('/examples/xian.json?v=0.10.0');
->>>>>>> daijx-ai/trains
     if(!response.ok)throw new Error('example unavailable');
     const s=await response.json();
     if(load!==exampleLoad)return null;
