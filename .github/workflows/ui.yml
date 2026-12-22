@@ -1,9 +1,9 @@
-# Layout and interaction checks on every window size: this checkout's page files over the live site. API answers are
-# recorded; only the map is real.
+# Layout and interaction checks: this checkout's page files over the live site. API answers are recorded; only the map is real.
 name: ui
 on:
   push:
     branches: [daijx-ai/ui-check]
+concurrency: {group: ui, cancel-in-progress: true}
 jobs:
   ui:
     runs-on: ubuntu-latest
@@ -11,20 +11,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gl: ["1"]
         part:
+          - "matrix.mjs $URL --jobs=2 --shots=shots --sizes=phone-se1,android-s,android-tall,iphone8,iphone14,iphone14-safari,phone-land-se"
+          - "matrix.mjs $URL --jobs=2 --shots=shots --sizes=android-l,iphone-plus,iphone-max,phone-land-s,phone-land,phone-land-max,ipad-mini-p"
+          - "matrix.mjs $URL --jobs=2 --shots=shots --sizes=ipad-p,ipad-air-p,ipad-pro11-p,ipad-l,ipad-air-l,ipad-pro-p,edge-760"
+          - "matrix.mjs $URL --jobs=2 --shots=shots --sizes=edge-761,narrow-900,laptop-1280,laptop-1366,mac-1440,fhd-1920,qhd-2560"
+          - "flows.mjs $URL --jobs 2 --size phone-se1,iphone14"
+          - "flows.mjs $URL --jobs 2 --size mac-1440,phone-land"
+          - "flows.mjs $URL --jobs 2 --size ipad-p,narrow-900"
+          - "labels.mjs $URL"
           - "trains.mjs $URL shots"
-          - "matrix.mjs $URL --jobs=1 --sizes=phone-se1,iphone14,mac-1440"
-    env:
-      URL: https://timemap.daijx.com
-      GL: ${{ matrix.gl }}
+    env: {URL: "https://timemap.daijx.com", GL: "1", PAGES: "1"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
+        with: {node-version: 22}
       - run: sudo apt-get install -y -q fonts-noto-cjk && npm i --no-save playwright && npx playwright install --with-deps chromium
       - run: node test/e2e/${{ matrix.part }}
       - uses: actions/upload-artifact@v4
-        if: always() && startsWith(matrix.part, 'trains')
-        with: {name: trains-shots, path: shots}
+        if: always() && hashFiles('shots/**') != ''
+        with: {name: "shots-${{ strategy.job-index }}", path: shots, retention-days: 1}

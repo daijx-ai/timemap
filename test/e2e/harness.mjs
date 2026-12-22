@@ -1,4 +1,4 @@
-// Shared browser harness for the e2e checks (matrix.mjs, flows.mjs, accept.mjs). Not part of `npm test`.
+// Shared browser harness for the e2e checks (matrix.mjs, flows.mjs, labels.mjs, trains.mjs). Not part of `npm test`.
 // Every /api call except /api/status and /api/map/config is answered from fixtures/, so no AMap or DeepSeek quota
 // is used; the interactive map itself still loads from AMap.
 import {chromium} from 'playwright';
@@ -7,7 +7,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const DIR=path.join(path.dirname(fileURLToPath(import.meta.url)),'fixtures');
-export const COMPACT_MQ='(max-width:899px), (orientation:landscape) and (max-height:500px)';
+// The map above the list (portrait phones); everywhere else the list is a column beside the map. Same as style.css and app.js.
+export const STACK_MQ='(max-width:760px) and (min-height:501px), (max-width:760px) and (orientation:portrait)';
 // The 24 audited windows plus 390×664 (iPhone 14 in Safari with bars shown) and 834×1194 (iPad Pro 11").
 export const SIZES=[
   ['phone-se1',320,568,true],['android-s',360,640,true],['android-tall',360,780,true],['iphone8',375,667,true],['iphone14',390,844,true],['iphone14-safari',390,664,true],['android-l',412,915,true],['iphone-plus',414,896,true],['iphone-max',430,932,true],
@@ -26,17 +27,16 @@ export function loadScenario(name){
   return structuredClone(cache.get(file));
 }
 
-// This branch only: the page files of this checkout replace the live ones, so a fix is checked before release. GL=1 lets
-// AMap use the software WebGL of a CI machine, which it otherwise refuses; GL=0 is a browser without WebGL.
-const PUB=path.join(path.dirname(fileURLToPath(import.meta.url)),'../../public');
-export const LAUNCH=process.env.GL==='1'?{args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--ignore-gpu-blocklist']}:{};
-export async function prepare(context){
-  await context.route(u=>u.hostname==='timemap.daijx.com'&&!u.pathname.startsWith('/api/')&&!u.pathname.startsWith('/_'),route=>{
+// For a check in the cloud before a release. PAGES=1: this checkout's page files replace the ones of the site under test.
+// GL=1: AMap draws with WebGL on Windows, macOS, iOS and Android only; its own switch turns it on for a Linux CI machine.
+const PUB=path.join(DIR,'../../../public'),GL=process.env.GL==='1';
+export const LAUNCH={...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{}),...(GL?{args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader','--ignore-gpu-blocklist']}:{})};
+export async function prepare(context,site){
+  if(process.env.PAGES==='1')await context.route(u=>u.hostname===site&&!u.pathname.startsWith('/api/')&&!u.pathname.startsWith('/_'),route=>{
     const f=path.join(PUB,decodeURIComponent(new URL(route.request().url()).pathname).replace(/\/$/,'/index.html'));
     return fs.existsSync(f)?route.fulfill({path:f}):route.continue();
   });
-  // AMap draws with WebGL on Windows, macOS, iOS and Android only; its own switch turns it on for a Linux CI machine.
-  if(process.env.GL==='1')await context.addInitScript(()=>{
+  if(GL)await context.addInitScript(()=>{
     window.forceWebGL=true;
     const get=HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext=function(type,o){return get.call(this,type,/webgl/.test(type)?{...o,failIfMajorPerformanceCaveat:false}:o);};
@@ -46,10 +46,9 @@ export async function prepare(context){
 
 // launch(size): a fresh context at that window size. Pass {browser} to reuse one browser across sizes.
 export async function launch(size,{browser,deviceScaleFactor=1}={}){
-  const own=!browser,exe=process.env.CHROME_PATH;
-  browser??=await chromium.launch(LAUNCH);
+  const own=!browser;browser??=await chromium.launch(LAUNCH);
   const context=await browser.newContext({viewport:{width:size.w,height:size.h},isMobile:!!size.touch&&size.w<1024,hasTouch:!!size.touch,deviceScaleFactor});
-  await prepare(context);const page=await context.newPage();const errors=[];
+  await prepare(context,'timemap.daijx.com');const page=await context.newPage();const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   return {browser,context,page,errors,async close(){await context.close();if(own)await browser.close();}};
 }
@@ -126,4 +125,33 @@ export async function injectSession(page,session){
 // Resolves when the AMap view reported its first position (map.js writes data-zoom), or false on timeout.
 export async function waitForMap(page,timeout=25000){
   try{await page.waitForSelector('#map-sdk[data-zoom]',{timeout,state:'attached'});return true;}catch{return false;}
+}
+
+// ---- the page as a visitor uses it ----
+// Every condition is a word of the sentence: press the word, then the choice under it.
+export async function chooseCity(page,city='北京'){
+  if(!await page.locator('[data-panel="origin"]').isVisible())await page.locator('#origin-word').click();
+  await page.locator(`[data-city="${city}"]`).click();await page.locator('#origin-word',{hasText:city}).waitFor();
+}
+export async function setPref(page,word,value){
+  if(!await page.locator(`[data-panel="${word}"]`).isVisible())await page.locator(`[data-word="${word}"]`).click();
+  await page.locator(word==='styles'?`.style-card[data-style="${value}"]`:`[data-group="${word}"] [data-v="${value}"]`).click();
+}
+export const search=page=>page.locator('#ask-send').click();
+export const waitDone=page=>page.waitForFunction(()=>!!document.querySelector('#ask-log > p')&&!document.querySelector('#ask-form.busy'),null,{timeout:40000});
+export async function reopenSaved(page,text){
+  await page.locator('#show-saved').click();await page.locator('.saved-row',{hasText:text}).first().getByRole('button',{name:'重新打开'}).click();
+  await page.locator('#result-section').waitFor();
+}
+// One line of the list, opened (unfolding the group of places over the limit first).
+export async function openPlace(page,key){
+  await page.evaluate(k=>document.querySelector(`#results .spot-card[data-key="${k}"]`)?.closest('details.over-group')?.setAttribute('open',''),key);
+  const card=page.locator(`#results .spot-card[data-key="${key}"]`);
+  if(await card.locator('.opened').count()===0)await card.locator('.spot-pick').click();
+  await card.locator('.opened').waitFor();return card;
+}
+export async function openHow(page,key){
+  const card=await openPlace(page,key);
+  if(!await card.locator('details.how').evaluate(d=>d.open))await card.locator('.how > summary').click();
+  await card.locator('.return-slot .how-title, .return-slot .warning, .return-slot .subtext').first().waitFor({timeout:10000}).catch(()=>{});return card;
 }

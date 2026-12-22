@@ -1,32 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="322" viewBox="0 0 760 322" role="img" aria-labelledby="title desc" lang="zh-CN">
-  <title id="title">从西安钟楼出发，单程 3 小时能去哪？</title>
-  <desc id="desc">2026-12-22 高德记录。龙门石窟直线 326 公里，高铁加打车约 2 小时 57 分。麦积山石窟直线 270 公里，高铁加打车约 3 小时 22 分。条形长度表示门到门时间。</desc>
-  <rect width="760" height="322" rx="20" fill="#f3f6fc"/>
-  <g font-family="'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" fill="#182e4c">
-    <text x="30" y="48" font-size="29" font-weight="700">西安钟楼出发</text>
-    <text x="730" y="46" font-size="22" text-anchor="end" fill="#405474">单程上限 3 小时</text>
-    <path d="M30 68H730" stroke="#cfdaec" stroke-width="2"/>
-    <g font-size="26" font-weight="650">
-      <text x="30" y="117">龙门石窟</text>
-      <text x="30" y="212">麦积山石窟</text>
+  <title id="title">从西安钟楼出发，直线更远的龙门石窟反而更快到</title>
+  <desc id="desc">2026-12-22 高德记录。龙门石窟直线 326 公里，高铁加打车最快约 2 小时 56 分。麦积山石窟直线 270 公里，高铁加打车最快约 3 小时 24 分。条形长度表示门到门时间。</desc>
+  <rect width="760" height="322" fill="#fff"/>
+  <g font-family="'Helvetica Neue','PingFang SC','Microsoft YaHei','Noto Sans CJK SC',sans-serif" fill="#111">
+    <text x="30" y="46" font-size="24" font-weight="700">西安钟楼出发，门到门最快约</text>
+    <text x="730" y="46" font-size="17" text-anchor="end" fill="#636360">2026-12-22 高德记录</text>
+    <path d="M30 64H730" stroke="#111" stroke-width="2.5"/>
+    <g font-size="25" font-weight="700">
+      <text x="30" y="115" fill="#d5331a">龙门石窟</text>
+      <text x="30" y="210">麦积山石窟</text>
     </g>
-    <g font-size="21" fill="#465b79">
-      <text x="30" y="151">直线 326 公里</text>
-      <text x="30" y="246">直线 270 公里</text>
-      <text x="206" y="117">高铁 + 打车</text>
-      <text x="206" y="212">高铁 + 打车</text>
+    <g font-size="19" fill="#636360">
+      <text x="30" y="148">直线 326 公里</text>
+      <text x="30" y="243">直线 270 公里</text>
+      <text x="206" y="115">高铁加打车</text>
+      <text x="206" y="210">高铁加打车</text>
     </g>
-    <g text-anchor="end" font-size="28" font-weight="700">
-      <text x="730" y="117" fill="#244fc1">约 2 小时 57 分</text>
-      <text x="730" y="212" fill="#924219">约 3 小时 22 分</text>
+    <g text-anchor="end" font-size="29" font-weight="700">
+      <text x="730" y="116" fill="#d5331a">2 小时 56 分</text>
+      <text x="730" y="211">3 小时 24 分</text>
     </g>
     <!-- Both bars start at zero. 524 px represent 4 hours. -->
-    <path d="M206 144H730 M206 239H730" stroke="#dae3f2" stroke-width="16"/>
-    <path d="M206 144h386.30" stroke="#315ee1" stroke-width="16"/>
-    <path d="M206 239h440.38" stroke="#c55b26" stroke-width="16"/>
-    <path d="M599 128V159 M599 224V254" stroke="#354862" stroke-width="2" stroke-dasharray="5 4"/>
-    <text x="599" y="180" text-anchor="middle" font-size="20" fill="#354862" stroke="#f3f6fc" stroke-width="9" paint-order="stroke">3 小时</text>
-    <text x="30" y="296" font-size="20" fill="#465b79">2026-12-22 高德记录</text>
-    <text x="730" y="296" font-size="20" text-anchor="end" fill="#465b79">按门到门时间比较</text>
+    <path d="M206 144h383.65" stroke="#d5331a" stroke-width="12"/>
+    <path d="M206 239h444.34" stroke="#111" stroke-width="12"/>
+    <path d="M206 280H730 M206 272v8 M337 274v6 M468 272v8 M599 274v6 M730 272v8" stroke="#111" stroke-width="1.5" fill="none"/>
+    <g font-size="16" fill="#636360" text-anchor="middle">
+      <text x="206" y="302">出发</text><text x="337" y="302">1 小时</text><text x="468" y="302">2 小时</text><text x="599" y="302">3 小时</text><text x="730" y="302" text-anchor="end">4 小时</text>
+    </g>
   </g>
 </svg>

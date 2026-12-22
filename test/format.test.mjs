@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {duration,fmtShort,fitsWithin,netSeconds,contrast,contrastOf,pickMode,isSlow} from '../public/format.js';
+import {duration,fmtShort,fitsWithin,netSeconds,contrast,contrastOf,pickMode,isSlow,about} from '../public/format.js';
 test('durations carry rounded minutes into hours',()=>{
   assert.equal(duration(10780),'3小时');assert.equal(duration(3599),'1小时');assert.equal(duration(0),'0分');assert.equal(duration(7230),'2小时1分');assert.equal(duration(59),'1分');assert.equal(duration(null),'未知');
   for(let s=0;s<20000;s+=7)assert.doesNotMatch(duration(s),/60分|小时0分/);
@@ -96,4 +96,11 @@ test('"looks far, is close" only for a fast way that is clearly better than the 
   assert.equal(contrastOf(300,null,'transit',null),false);
   // The base distance/speed rule is unchanged.
   assert.equal(contrast(216,9900),true);assert.equal(contrast(103,5709),false);
+});
+
+test('a train time without the day\'s timetable reads 最快约, every other time 约',()=>{
+  assert.equal(about({rail:true,typical:false,seconds:10620}),'最快约 2小时57分');
+  assert.equal(about({rail:true,seconds:10620}),'最快约 2小时57分','results saved before 0.11 used the fastest train too');
+  assert.equal(about({rail:true,typical:true,seconds:11100}),'约 3小时5分');
+  assert.equal(about({rail:false,seconds:3600}),'约 1小时');assert.equal(about({seconds:3600}),'约 1小时');
 });
