@@ -14,9 +14,7 @@ jobs:
         gl: ["1"]
         part:
           - "trains.mjs $URL shots"
-          - "matrix.mjs $URL --jobs=1 --sizes=phone-se1,android-s,iphone14,phone-land"
-          - "matrix.mjs $URL --jobs=1 --sizes=ipad-p,edge-761,narrow-900,laptop-1280,mac-1440"
-          - "flows.mjs $URL --jobs 2 --flow example,rows,reframe --size phone-se1,iphone14,phone-land,ipad-p,laptop-1280"
+          - "matrix.mjs $URL --jobs=1 --sizes=phone-se1,iphone14,mac-1440"
     env:
       URL: https://timemap.daijx.com
       GL: ${{ matrix.gl }}

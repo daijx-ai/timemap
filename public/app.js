@@ -625,10 +625,12 @@ async function fillTrains(slot,source,leg,start,before,from){
     const {trains}=await trainJobs.get(id),earliest=time.slice(0,2)*60+ +time.slice(3,5)+Math.ceil(before/60);
     const {shown,count,last,typical}=catchable(trains,leg,earliest),ride=Math.round((leg.duration||0)/60),slower=typical-ride;
     if(!last){slot.replaceChildren();return;}
-    source.textContent=`单程时间按乘车 ${duration(ride*60)} 算${slower>=5?`，当天多数车要 ${duration(typical*60)}，可能晚到约 ${slower} 分钟`:''}。`;
+    source.textContent=`单程时间按乘车 ${duration(ride*60)}算${slower>=5?`，当天多数车要 ${duration(typical*60)}，可能晚到约 ${slower} 分钟`:''}。`;
     if(!shown.length){slot.replaceChildren(node('p',{class:'warning'},`${time} ${from}，赶不上当天最后一趟 ${last.name}（${last.depart} 开）。`));return;}
-    slot.replaceChildren(node('p',{class:'subtext'},`${time} ${from}，当天赶得上 ${count} 趟${count>shown.length?`，最早的 ${shown.length} 趟`:''}：`),
-      node('ul',{class:'trains'},...shown.map(v=>node('li',{},node('strong',{},`${v.depart}–${v.arrive}`),node('span',{},v.name),node('span',{},duration(v.minutes*60)),node('span',{},v.price?`${v.seat} ${money(v.price)}`:'')))));
+    // The seat is named once when every row has the same one: a 320 px phone has no room for it on each line.
+    const seat=shown.every(v=>v.price&&v.seat===shown[0].seat)?shown[0].seat:'';
+    slot.replaceChildren(node('p',{class:'subtext'},`${time} ${from}，当天赶得上 ${count} 趟${count>shown.length?`，最早的 ${shown.length} 趟`:''}${seat?`（${seat}票价）`:''}：`),
+      node('ul',{class:'trains'},...shown.map(v=>node('li',{},node('strong',{},`${v.depart}–${v.arrive}`),node('span',{},v.name),node('span',{},duration(v.minutes*60)),node('span',{},v.price?`${seat?'':v.seat+' '}${money(v.price)}`:'')))));
   }catch{trainJobs.delete(id);slot.replaceChildren();}
 }
 const ROUGH_TEXT='高德给的路线很慢，可能要绕山路或坐船，时间仅供参考，出发前请自己核实';
