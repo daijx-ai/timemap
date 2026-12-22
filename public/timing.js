@@ -104,3 +104,13 @@ export function refreshRecordedTrip(x,input,hours){
   if(changed&&x.leg)summarizeLeg(x.leg,hours);
   return changed;
 }
+// The day's trains a visitor can still catch: the same two stations as the train AMap named (the taxi and the way to the
+// station were timed for those), fast trains only when AMap's train is one, leaving from `earliest` (minutes of the day).
+// `typical` is the middle riding time of the whole day: AMap usually times the fastest train.
+export function catchable(all,leg,earliest,limit=5){
+  const bare=v=>String(v||'').replace(/(?<=.{2})站$/,''),fast=/^[GDC]/.test(leg?.name||''),at=v=>v.slice(0,2)*60+ +v.slice(3,5);
+  const same=(all||[]).filter(t=>bare(t.from)===bare(leg?.from)&&bare(t.to)===bare(leg?.to)&&(!fast||/^[GDC]/.test(t.name))).sort((a,b)=>at(a.depart)-at(b.depart));
+  const next=same.filter(t=>at(t.depart)>=earliest);
+  const minutes=same.map(t=>t.minutes).sort((a,b)=>a-b);
+  return {shown:next.slice(0,limit),count:next.length,last:same.at(-1)||null,typical:minutes[minutes.length>>1]??null};
+}
