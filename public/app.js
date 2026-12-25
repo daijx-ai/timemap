@@ -1,7 +1,7 @@
-import {refreshRecordedTrip,catchable} from './timing.js?v=0.11.2';
-import {InteractiveMap} from './map.js?v=0.11.2';
-import {duration,about,partOf,fitsWithin,contrastOf,pickMode,isSlow,selectHero} from './format.js?v=0.11.2';
-import {examplesFor} from './examples.js?v=0.11.2';
+import {refreshRecordedTrip,catchable} from './timing.js?v=0.11.3';
+import {InteractiveMap} from './map.js?v=0.11.3';
+import {duration,about,partOf,fitsWithin,contrastOf,pickMode,isSlow,selectHero} from './format.js?v=0.11.3';
+import {examplesFor} from './examples.js?v=0.11.3';
 const $=s=>document.querySelector(s);
 // Portrait phones: the map sits above the list. Everywhere else the list is a column beside the map. Same test as style.css.
 const STACK_MQ='(max-width:760px) and (min-height:501px), (max-width:760px) and (orientation:portrait)';const isStack=()=>matchMedia(STACK_MQ).matches;
@@ -10,7 +10,7 @@ const mapView=new InteractiveMap({container:$('#map-sdk'),empty:$('#map-empty'),
 
 // ---------- helpers ----------
 function node(tag,attrs={},...children){const n=document.createElement(tag);for(const [k,v]of Object.entries(attrs)){if(v===null||v===undefined||v===false)continue;if(k==='class')n.className=v;else if(k.startsWith('on'))n.addEventListener(k.slice(2),v);else n.setAttribute(k,v===true?'':v);}for(const c of children.flat()){if(c!==null&&c!==undefined&&c!==false)n.append(c instanceof Node?c:document.createTextNode(String(c)));}return n;}
-const money=v=>v==null?'':`¥${Number(v).toFixed(0)}`;
+const money=v=>v==null?'':`¥${Number(Number(v).toFixed(2))}`;
 const dateTime=v=>v?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(v)):'';
 const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 let toastTimer;
@@ -574,8 +574,11 @@ function legLabel(leg){
   return leg.mode;
 }
 // shown: the rounded time this row displays so that the rows add up (routeRows); the leg's own time otherwise.
+function railFare(leg){
+  return leg.seat?`${leg.seat.name}约 ${money(leg.seat.price)}`:seatText(leg.seats);
+}
 function legView(leg,endName,shown=null,startName=''){
-  const label=legLabel(leg),name=leg.name||'',seat=leg.mode==='铁路'?leg.seat?`${leg.seat.name}约 ${money(leg.seat.price)}`:seatText(leg.seats):'',sec=shown??leg.duration;
+  const label=legLabel(leg),name=leg.name||'',seat=leg.mode==='铁路'?railFare(leg):'',sec=shown??leg.duration;
   // No train number or clock from AMap: 7 of its 25 trains were not in the day's timetable (2026-12-22). The list above has them.
   if(leg.mode==='铁路')return node('div',{class:'leg rail'},node('strong',{},label),node('p',{},`${leg.from} → ${leg.to}`),node('p',{},[sec==null?'耗时未提供':leg.typical?`多数车 ${duration(sec)}${sec-leg.duration>=300?`，最快 ${duration(leg.duration)}`:''}`:`最快约 ${duration(sec)}`,seat].filter(Boolean).join(' · ')));
   const title=/^(地铁|轨道交通)/.test(name)||name.startsWith(leg.mode)||name.startsWith(label)||/接驳/.test(name)?name:`${label} · ${name}`;
@@ -638,8 +641,8 @@ function leaveNote(t,start,lead=0,from='出门'){
   // Each lookup is paid for and every card is drawn with its details closed, so the lookup waits for showTrains.
   // One change of trains needs two timetables that fit together: leave that to 12306.
   if(start&&!isRecording(state.session)&&oneTrain(r))slot.fill=()=>fillTrains(slot,l,start,before,from,t.typical);
-  // Rounded up to five minutes: "1 小时 1 分" claims more than anyone knows about a trip to the station.
-  return node('div',{},node('p',{class:'subtext'},`发车前约 ${duration(Math.ceil(before/300)*300)}${from}。`,source),slot);
+  // Use the same lead time for the advice and the cutoff, including a taxi on the way back.
+  return node('div',{},node('p',{class:'subtext'},`发车前约 ${duration(Math.ceil(before/60)*60)}${from}。`,source),slot);
 }
 const oneTrain=r=>r?.legs?.filter(v=>v.mode==='铁路').length===1;
 // Whether the opened line will ask for the day's trains (leaveNote), so that its name promises what it holds.
@@ -656,10 +659,15 @@ async function fillTrains(slot,leg,start,before,from,typical){
     const {trains}=await trainJobs.get(id),earliest=time.slice(0,2)*60+ +time.slice(3,5)+Math.ceil(before/60);
     const {shown,count,last}=catchable(trains,leg,earliest);
     if(!last){none();return;}
-    if(!shown.length){slot.replaceChildren(node('p',{class:'warning'},`${time} ${from}，赶不上当天最后一趟 ${last.name}（${last.depart} 开）。`));return;}
+    const train=shown[0]||last;
+    const [h,m]=train.depart.split(':').map(Number),leave=h*60+m-Math.ceil(before/60);
+    const clock=new Date(leave*60000).toISOString().slice(11,16);
+    const advice=`建议${leave<0?'前一天':''} ${clock} 前${from}。`;
+    if(!shown.length){slot.replaceChildren(node('p',{class:'warning'},`${time} ${from}，赶不上当天最后一趟 ${last.name}（${last.depart} 开）。${advice}`));return;}
     // The seat is named once when every row has the same one: a 320 px phone has no room for it on each line.
     const seat=shown.every(v=>v.price&&v.seat===shown[0].seat)?shown[0].seat:'';
-    slot.replaceChildren(node('p',{class:'subtext'},`${time} ${from}，当天赶得上 ${count} 趟${count>shown.length?`，最早的 ${shown.length} 趟`:''}${seat?`（${seat}票价）`:''}：`),
+    slot.replaceChildren(node('p',{class:'subtext'},`搭 ${train.depart} 的 ${train.name}，${advice}`),
+      node('p',{class:'subtext'},`按 ${time} ${from}算，当天赶得上 ${count} 趟${count>shown.length?`，最早的 ${shown.length} 趟`:''}${seat?`（${seat}票价）`:''}：`),
       node('ul',{class:'trains'},...shown.map(v=>node('li',{},node('strong',{},`${v.depart}–${v.arrive}`),node('span',{},v.name),node('span',{},duration(v.minutes*60)),node('span',{},v.price?`${seat?'':v.seat+' '}${money(v.price)}`:'')))));
   }catch{trainJobs.delete(id);none();}
 }
@@ -675,11 +683,20 @@ function outboundNode(x,p){
   const items=transitItems(t);if(!items)return null;
   return node('div',{class:'journey'},...itemRows(items),t.via==='station'&&t.directSeconds>t.seconds?node('p',{class:'subtext'},`直达公共交通约 ${duration(t.directSeconds)}，这样走快 ${Math.round((t.directSeconds-t.seconds)/60)} 分钟`):null);
 }
+// AMap's full fare can include the bus we replaced with a taxi. Quote only the actual train seat.
+function fareNote(t){
+  if(t.via==='station'){
+    const route=t.routes?.[0];
+    const seat=oneTrain(route)?railFare(route.legs.find(l=>l.mode==='铁路')):'';
+    return seat?`，${seat}（不含接驳）`:'';
+  }
+  return t.fare==null?'':`，${withTaxi(t)?'含打车':'车票'}约 ${money(t.fare)}`;
+}
 // Both ways of getting there with their fares, the one the time belongs to first; it also says why a preferred way gave way.
 function compareNode(l,p,{mode:prefMode,hours}){
   const t=l.transit,d=l.drive,over=way=>p.prefOver&&p.pref===way?`，超过你设的 ${hours} 小时`:'';
   const tLine=!t||t.seconds==null?'公共交通没查到':isSlow(l)?(t.rail?`${TRANSIT_TEXT(t)} ${about(t)}，比自驾慢很多`:`高德只查到约 ${duration(t.seconds)} 的公交换乘，直达大巴以客运站为准`)
-    :`${transitName(l,prefMode)} ${about(t)}${over('transit')}${t.fare!=null?`，${t.via!=='station'&&withTaxi(t)?'含打车':'车票'}约 ${money(t.fare)}${t.via==='station'?'（不含打车）':''}`:''}`;
+    :`${transitName(l,prefMode)} ${about(t)}${over('transit')}${fareNote(t)}`;
   const dLine=!d||d.seconds==null?'自驾没查到':`自驾 约 ${duration(d.seconds)}${d.at?`（按 ${whenOf(d.at)} 的路况）`:''}${over('drive')}${d.tolls?`，过路费 ${money(d.tolls)}`:''}`;
   const lines=[node('p',{class:p.mode==='transit'?'chosen':null},tLine),node('p',{class:p.mode==='drive'?'chosen':null},dLine)];
   return node('div',{class:'how-compare'},...(p.mode==='drive'?lines.reverse():lines));
@@ -891,7 +908,7 @@ async function openExample(){
   // Do not let a pending keystroke send a search or replace the recording after the switch.
   state.searchSeq.origin++;state.searchSeq.direct++;
   try{
-    const response=await fetch('/examples/xian.json?v=0.11.2');
+    const response=await fetch('/examples/xian.json?v=0.11.3');
     if(!response.ok)throw new Error('example unavailable');
     const s=await response.json();
     if(load!==exampleLoad)return null;

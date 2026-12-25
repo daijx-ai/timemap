@@ -222,6 +222,8 @@ const FLOWS={
     await page.locator('#open-example').click();await page.locator('#results .spot-card').nth(5).waitFor({state:'attached'});await sleep(400);
     const rows=await list(page),at=k=>rows.findIndex(r=>r.key===k);
     c('打开就是龙门石窟，326 公里排在 270 公里的麦积山石窟前面',rows[at('龙门石窟')]?.active&&at('龙门石窟')<at('麦积山石窟')&&/326 公里/.test((await rowOf(page,'龙门石窟')).way)&&/270 公里/.test((await rowOf(page,'麦积山石窟')).way),JSON.stringify(rows));
+    const fare=await text(page,'[data-key="龙门石窟"] .how-compare');
+    c('改打车后只报火车票，不把原路线的地铁和公交算进来',fare.includes('二等座 ¥188')&&!fare.includes('¥195'),fare);
     c('写明是哪天的记录',/2026-12-22 查好的例子/.test(await text(page,'.record-note')),await text(page,'.record-note'));
     c('句子换成示例的条件',/从 西安钟楼 出发/.test(await text(page,'.sentence')),await text(page,'.sentence'));
     c('打开的就是总结里说的那个地方',(await text(page,'.summary-line')).startsWith('龙门石窟'),await text(page,'.summary-line'));
