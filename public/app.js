@@ -58,7 +58,7 @@ function normalizeSession(s){
       if(refreshRecordedTrip(x,input,prefs.hours))changed=true;
     }
     if(changed){
-      r.summary='';
+      if(!r.limited)r.summary='';
       const time=x=>{const p=pickMode(x.leg,prefs.mode,prefs.hours);return p.estimate?1e9:p.seconds??Infinity;};
       r.spots.sort((a,b)=>time(a)-time(b));
     }
@@ -330,18 +330,16 @@ async function runRound({direction='',label=''}){
     sortRound(s,round);progress.step=2;progress.headline='';if(state.selected==null)openBest(round);renderSession();if(state.map.frame==='all')fitMap();renderProgress();
     const places=placesOf(s,round);
     // Nothing to sum up: say so here instead of sending an empty request the server must refuse.
-    if(stop?.code==='PROVIDER_LIMIT')round.summary=places.length?`已查到 ${places.length} 个，其中 ${places.filter(p=>p.fits).length} 个在 ${s.prefs.hours} 小时内。其余没查成：${stop.message}`:stop.message;
+    if(stop?.code==='PROVIDER_LIMIT'){round.limited=true;round.summary=stop.message;}
     else if(!places.length&&round.spots.some(x=>pick(s,x).estimate))round.summary='时刻或接驳信息不全，无法判断是否在单程上限内。';
     else if(!places.length)round.summary=skipped?'这批都没来得及查，过一分钟再点“重新查”':'这批都没查到可用的单程时间，换个方向或放宽条件再试试';
     else try{
-      const asked={hours:s.prefs.hours,mode:s.prefs.mode,rejected:[...s.rejected]};
+      const asked={hours:s.prefs.hours,mode:s.prefs.mode};
       const fin=await api('/api/ask/finish',{input:s.input,prefs:s.prefs,round:{liked:refsOf(s,s.liked),rejected:refsOf(s,s.rejected)},places});
-      // A place turned down while the summary was being written must not lead it; a limit loosened meanwhile keeps the
-      // sentence written for it.
-      const late=s.rejected.filter(n=>!asked.rejected.includes(n)),changed=s.prefs.hours!==asked.hours||s.prefs.mode!==asked.mode;
-      const summary=late.some(n=>String(fin.summary||'').includes(n))?'':fin.summary||'';
+      // Keep the summary for a limit loosened while the request was in flight.
+      const changed=s.prefs.hours!==asked.hours||s.prefs.mode!==asked.mode;
       Object.assign(round,{weather:Array.isArray(fin.weather)?fin.weather:[]});
-      if(!changed)Object.assign(round,{summary,directions:Array.isArray(fin.directions)?fin.directions:[]});
+      if(!changed)Object.assign(round,{summary:fin.summary||'',directions:Array.isArray(fin.directions)?fin.directions:[]});
       else if(round.summary===null)round.summary='';
     }catch{if(round.summary===null)round.summary='';}
     progress.step=3;renderSession();storeSession(s);
@@ -419,28 +417,44 @@ function link(i,on){for(const el of document.querySelectorAll(`#spot-${i},.tick[
 for(const type of ['mouseover','mouseout'])$('#explore').addEventListener(type,e=>{const el=e.target.closest?.('.spot-card,.tick,.pin[data-i]');if(el)link(el.dataset.i,type==='mouseover');});
 const unsettled=r=>r.spots.some(x=>x.status==='pending'||x.status==='active');
 const weekday=d=>'周'+'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()];
+function renderResultInfo(s,r){
+  // Place names wrap as a whole when they can ("从广州市中心 / 出发", not "从广州市中 / 心出发").
+  const keep=t=>node('span',{class:'nb'},t),live=r.spots.filter(x=>x.status!=='rejected');
+  $('#results-title').replaceChildren(...(s.direct?['从',keep(s.origin.name),'到',keep(r.spots[0]?.spot.name||'目的地')]:[unsettled(r)?'正在查单程时间':'单程，从近到远']));
+  // Only the day: times are door to door for whichever train is taken, not for one leaving hour.
+  const when=(r.input?.departure||s.input?.departure)?.slice(0,10);
+  $('#result-meta').textContent=[when?`${md(when)} ${weekday(when)}出发`:'出发日期未记录',s.direct?'':`${live.length} 个地方`,r.number>1?`第 ${r.number} 轮`:''].filter(Boolean).join(' · ');
+  const head=[];
+  // An old result says so, and what to do about it is right there.
+  if(isRecording(s))head.push(node('p',{class:'record-note'},'这是 2026-12-22 查好的例子，不是最新的。',node('button',{type:'button',onclick:()=>{openPanel('origin');sideTop();$('#ask-origin-input').focus({preventScroll:true});}},'换成我的出发地')));
+  else if(state.savedRound===r)head.push(node('p',{class:'record-note'},...(s.readOnly&&!r.prefs?['旧记录，没有保存这一轮的条件，按最后一轮的条件显示。']:s.readOnly||s.direct?['之前查过的结果，出发前请重新查一次。']:['之前查过的结果，路况和车次会变。',node('button',{type:'button',onclick:()=>$('#ask-form').requestSubmit()},'重新查一次')])));
+  if(!s.direct&&live.length&&r.summary!==null){
+    let line=r.summary;
+    if(r.limited){
+      const checked=placesOf(s,r);
+      if(checked.length){
+        const note=live.some(x=>x.status==='fail')?`其余没查成，${r.summary}`:'';
+        line=`已查到 ${checked.length} 个，其中 ${checked.filter(p=>p.fits).length} 个在 ${s.prefs.hours} 小时内。${note}`;
+      }
+    }else if(r.relaxed){
+      const n=live.filter(x=>pick(s,x).fits).length;
+      line=n?`${r.relaxed}后，有 ${n} 个地方单程在 ${s.prefs.hours} 小时内。`:`${r.relaxed}后，暂时没找到符合条件的地方。`;
+    }else if(!line&&!live.some(x=>x.leg&&pick(s,x).seconds!=null)){
+      line='这批都没查到可用的单程时间，换个方向或放宽条件再试试。';
+    }
+    // Rejecting a place before or after the summary arrives has the same effect. Undo restores the original.
+    if(line&&!r.spots.some(x=>x.status==='rejected'&&String(line).includes(x.spot.name)))head.push(node('p',{class:'summary-line'},line));
+    const relaxers=noFitActions(s,r);if(relaxers)head.push(relaxers);
+  }
+  $('#result-info').replaceChildren(...head);
+}
 function renderSession(fit=false){
   const s=state.session,r=lastRound(s);if(!r)return;
   // Rebuilding the list must not fold up a "怎么去" the visitor is reading (cards are keyed by place name).
   const openKeys=new Set([...document.querySelectorAll('#results details.how[open]')].map(d=>d.closest('.spot-card')?.dataset.key)),overOpen=!!$('#results details.over-group[open]');
   $('#result-section').hidden=false;$('#explore').classList.add('has-results');$('#explore').classList.toggle('is-direct',!!s.direct);
-  // Place names wrap as a whole when they can ("从广州市中心 / 出发", not "从广州市中 / 心出发").
-  const keep=t=>node('span',{class:'nb'},t),live=r.spots.filter(x=>x.status!=='rejected').length;
-  $('#results-title').replaceChildren(...(s.direct?['从',keep(s.origin.name),'到',keep(r.spots[0]?.spot.name||'目的地')]:[unsettled(r)?'正在查单程时间':'单程，从近到远']));
-  // Only the day: times are door to door for whichever train is taken, not for one leaving hour.
-  const when=(r.input?.departure||s.input?.departure)?.slice(0,10);
-  $('#result-meta').textContent=[when?`${md(when)} ${weekday(when)}出发`:'出发日期未记录',s.direct?'':`${live} 个地方`,r.number>1?`第 ${r.number} 轮`:''].filter(Boolean).join(' · ');
-  const head=[];
-  // An old result says so, and what to do about it is right there.
-  if(isRecording(s))head.push(node('p',{class:'record-note'},'这是 2026-12-22 查好的例子，不是最新的。',node('button',{type:'button',onclick:()=>{openPanel('origin');sideTop();$('#ask-origin-input').focus({preventScroll:true});}},'换成我的出发地')));
-  else if(state.savedRound===r)head.push(node('p',{class:'record-note'},...(s.readOnly&&!r.prefs?['旧记录，没有保存这一轮的条件，按最后一轮的条件显示。']:s.readOnly||s.direct?['之前查过的结果，出发前请重新查一次。']:['之前查过的结果，路况和车次会变。',node('button',{type:'button',onclick:()=>$('#ask-form').requestSubmit()},'重新查一次')])));
-  if(!s.direct&&r.summary!==null){
-    const timed=r.spots.some(x=>x.status!=='rejected'&&x.leg&&pick(s,x).seconds!=null);
-    const line=r.summary||(timed?'':'这批都没查到可用的单程时间，换个方向或放宽条件再试试。');
-    if(line)head.push(node('p',{class:'summary-line'},line));
-    const relaxers=noFitActions(s,r);if(relaxers)head.push(relaxers);
-  }
-  $('#results').replaceChildren(...head,...groupedCards(s,r),...(unsettled(r)?[]:[driveNote(s,r),s.direct?null:aboutRound(s,r)].filter(Boolean)));
+  $('#results').replaceChildren(node('div',{id:'result-info'}),...groupedCards(s,r),...(unsettled(r)?[]:[driveNote(s,r),s.direct?null:aboutRound(s,r)].filter(Boolean)));
+  renderResultInfo(s,r);
   const g=$('#results details.over-group');
   if(g&&(overOpen||g.querySelector('.spot-card.active')))g.open=true;
   for(const card of document.querySelectorAll('#results .spot-card'))if(openKeys.has(card.dataset.key)){const d=card.querySelector('details.how');if(d){d.dataset.restored='1';d.open=true;fillReturn(Number(card.dataset.i),d);}}
@@ -481,8 +495,7 @@ function applyPrefs(s,change){
 function relax(s,change,what){
   applyPrefs(s,change);
   const r=lastRound(s);r.prefs={...s.prefs};r.input={...s.input};sortRound(s,r);
-  const n=r.spots.filter(x=>x.status!=='rejected'&&pick(s,x).fits).length;
-  r.summary=n?`${what}后，有 ${n} 个地方单程在 ${s.prefs.hours} 小时内。`:`${what}后，单程还是都超过 ${s.prefs.hours} 小时。`;
+  if(!r.limited){r.relaxed=what;r.summary='';}
   openBest(r);renderSession(true);if(!state.busy)storeSession(s);
 }
 function groupedCards(s,r){
@@ -771,7 +784,7 @@ function react(i,kind){
   if(kind==='like'){const liked=s.liked.includes(n),b=$(`#spot-${i} [data-act="like"]`);if(b){b.classList.toggle('on',liked);b.textContent=liked?'已喜欢这类':'喜欢这类';b.setAttribute('aria-pressed',String(liked));}}
   else{
     const was=state.selected===i;if(was){state.selected=null;state.map.frame='all';}
-    renderCard(i);liveMap(false,was);
+    renderCard(i);renderResultInfo(s,r);liveMap(false,was);
     // The pressed button is gone with the opened place: move the focus to what replaced it.
     $(`#spot-${i} button`)?.focus({preventScroll:true});
   }
