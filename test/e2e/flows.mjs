@@ -142,7 +142,16 @@ const FLOWS={
     await first.click();await page.locator('#results .opened').waitFor();await waitIdle(page);
     c('标题写从哪到哪',/^从.*北京.*到.*古北水镇/.test(await text(page,'#results-title')),await text(page,'#results-title'));
     c('直接打开，不出现喜欢、不想去和再推一批',await page.locator('[data-act]').count()===0&&!await page.locator('#next-round').isVisible(),'出现了');
-    c('还能接着查下一个地方',await page.locator('#direct').isVisible(),'看不到');
+    await sleep(700);
+    const inView=await page.evaluate(()=>['#direct-input','#results .time strong'].every(selector=>{
+      const el=document.querySelector(selector),box=el?.getBoundingClientRect();
+      return box&&box.height>0&&[box.top+1,box.bottom-1].every(y=>el.contains(document.elementFromPoint(box.left+box.width/2,y)));
+    }));
+    c('选完目的地直接看见单程时间，还能接着输入下一个地方',inView,'输入框或单程时间被挡住或在屏幕外');
+    if(!withMap){
+      await page.locator('#retry-map').waitFor();
+      c('地图没加载时只显示重试，不用地图按钮遮住提示',!await page.locator('.map-toolbar').isVisible(),'仍有地图按钮');
+    }
   },
   // A place opened and liked while the others are still being looked up; a reload then must not keep a half-done search.
   async midway({page,c}){

@@ -129,7 +129,12 @@ function needOrigin(text='先填从哪里出发'){
   sideTop();$('#ask-origin-input').focus({preventScroll:true});
 }
 function originAlert(text,code){const box=$('#origin-alert');box.hidden=false;box.replaceChildren(text,...(code==='PROVIDER_LIMIT'?[exampleButton()]:[]));}
-const sideTop=()=>$('#side').scrollTo({top:0,behavior:reduced()?'auto':'smooth'});
+// Keep the conditions above the result when space allows. On short screens make the progress or first time visible.
+function sideTop(through){
+  const side=$('#side');
+  const top=through?Math.max(0,side.scrollTop+through.getBoundingClientRect().bottom-side.getBoundingClientRect().bottom+12):0;
+  side.scrollTo({top,behavior:through||reduced()?'auto':'smooth'});
+}
 async function setOrigin(p){
   $('#origin-alert').hidden=true;const seq=++state.searchSeq.origin;
   try{if(!p.citycode){const r=await api('/api/location',{location:p.location});p={...r.point,name:p.name,address:p.address||r.point.name};}}catch(e){originAlert(e.message,e.code);return;}
@@ -295,7 +300,7 @@ async function runRound({direction='',label=''}){
   progress.step=0;setBusy(true);startProgress();announce('开始找地方：AI 先挑，再用高德逐个查单程时间。');
   const last=lastRound(s),number=s.rounds.length+1;
   // The last places stay readable but faded until the new ones arrive (updateSend); the progress shows above them.
-  sideTop();if(last)progress.note=label||direction?`按“${label||direction}”再挑一批`:'';
+  sideTop($('#ask-log'));if(last)progress.note=label||direction?`按“${label||direction}”再挑一批`:'';
   let round=null;
   try{
     const all=s.rounds.flatMap(r=>r.spots);
@@ -856,7 +861,7 @@ async function lookDirect(p){
   const R=6371,rad=Math.PI/180,[x1,y1]=state.origin.location.split(',').map(Number),[x2,y2]=spot.location.split(',').map(Number);
   const km=Math.round(2*R*Math.asin(Math.sqrt(Math.sin((y2-y1)*rad/2)**2+Math.cos(y1*rad)*Math.cos(y2*rad)*Math.sin((x2-x1)*rad/2)**2)));
   const round={number:1,input:{...state.session.input},prefs:{...pr},profile:'',summary:null,directions:[],weather:[],queriedAt:new Date().toISOString(),spots:[{spot:{...spot,city:shortPlace(spot.address||'')},station:null,stationHint:'',highlight:'',straightKm:km,status:'active',leg:null}]};
-  state.session.rounds.push(round);state.selected=null;state.map.frame='all';progress.step=1;setBusy(true);renderSession(true);sideTop();
+  state.session.rounds.push(round);state.selected=null;state.map.frame='all';progress.step=1;setBusy(true);renderSession(true);sideTop($('#results .spot-pick'));
   announce(`正在用高德查到${spot.name}要多久…`);
   try{round.spots[0].leg=(await api('/api/leg',{input:state.session.input,spot:round.spots[0].spot,station:null,stationHint:''})).leg;round.spots[0].status='done';}catch(e){round.spots[0].status='fail';round.spots[0].error=e.message;if(e.code==='PROVIDER_LIMIT')providerLimitFeedback(e.message);}
   round.summary='';if(round.spots[0].leg)state.selected=0;renderSession(true);storeSession(state.session);setBusy(false);
