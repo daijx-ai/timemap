@@ -100,7 +100,7 @@ input.word::placeholder{color:#70706b;opacity:1;font-weight:400}
 /* ---------- first screen: look one place up, or open the recording ---------- */
 .direct{margin-top:22px;font-size:14px}
 .direct>summary{display:inline-block;padding:8px 0;color:var(--text)}
-.direct[open]{padding-bottom:180px}
+.app:not(.has-results) .direct[open]{padding-bottom:180px}
 .direct input{display:block;width:100%;border:0;border-bottom:2px solid var(--ink);padding:10px 0;font-size:16px;outline:0;background:none}
 .direct input:focus{border-color:var(--red)}
 /* Beside the list the map itself says so; on a phone it is not on screen yet. */
@@ -253,6 +253,7 @@ input.word::placeholder{color:#70706b;opacity:1;font-weight:400}
 .pin.quiet .pin-label{visibility:hidden}
 .pin.quiet.hot .pin-label,.pin.quiet:focus-visible .pin-label{visibility:visible}
 .map-toolbar{position:absolute;right:16px;top:16px;z-index:2;display:flex;flex-direction:column;background:#fff;border:1px solid var(--ink)}
+.map-empty:not([hidden])~.map-toolbar{display:none}
 .map-toolbar button{display:flex;align-items:center;justify-content:center;width:100%;min-width:38px;height:38px}
 .map-toolbar button+button{border-top:1px solid var(--line)}
 #map-fit{padding:0 9px;font-size:12px}
