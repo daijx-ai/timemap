@@ -6,7 +6,7 @@ import {SIZES,launch,mockApi,injectSession,reopenSaved,openPlace} from './harnes
 const base=(process.argv[2]||'http://127.0.0.1:4317').replace(/\/$/,''),shots=process.argv[3];if(shots)fs.mkdirSync(shots,{recursive:true});
 const session={...JSON.parse(fs.readFileSync(new URL('../../public/examples/xian.json',import.meta.url))),id:'e2e-trains'};
 const clock=m=>`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
-const day=(from,to)=>Array.from({length:48},(_,i)=>({name:'G'+(9001+i),from,to,depart:clock(370+i*20),arrive:clock(370+i*20+88),minutes:88,seat:'二等座',price:1188}));
+const day=(from,to)=>Array.from({length:48},(_,i)=>({name:'G'+(9001+i),from,to,depart:clock(370+i*20),arrive:clock(370+i*20+88),minutes:88,seat:'二等座',price:1188.5}));
 const failures=[];
 for(const size of SIZES.filter(s=>['phone-se1','android-s','iphone14','phone-land-se','ipad-p','narrow-900','mac-1440'].includes(s.name)))for(const mode of ['list','off']){
   const {page,close,errors}=await launch(size),fail=m=>failures.push(`${size.name} ${size.w}×${size.h} ${mode}：${m}`);
@@ -25,6 +25,8 @@ for(const size of SIZES.filter(s=>['phone-se1','android-s','iphone14','phone-lan
     if(!(mode==='off'?/当天车次没有查到，班次请查 12306/:/多数车会更久，班次请查 12306/).test(text))fail('没有提示去 12306 查：'+text.slice(0,80));
     if(mode==='list'){
       if(!/当天赶得上 \d+ 趟，最早的 5 趟（二等座票价）/.test(text))fail('没有写赶得上几趟');
+      if(!text.includes('¥1188.5'))fail('票价应保留角分');
+      if(!text.includes('08:09 前出门')||!text.includes('前离开景区'))fail('去返程没有按首趟车倒推出发时刻');
       const bad=await page.evaluate(()=>[...document.querySelectorAll('[data-key="龙门石窟"] .trains li')].flatMap(li=>{const b=li.closest('.how-body').getBoundingClientRect();
         return [...li.children].filter(e=>{const r=e.getBoundingClientRect(),h=parseFloat(getComputedStyle(e).fontSize)*2;return r.right>b.right+.5||r.left<b.left-.5||r.height>h;}).map(e=>e.textContent);}));
       if(bad.length)fail('折行或超出：'+[...new Set(bad)].slice(0,4).join('；'));

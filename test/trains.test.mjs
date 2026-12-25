@@ -71,21 +71,48 @@ test('drawing a card asks for no trains; opening its details asks once',async()=
   const transit={routes:[{timing:{kind:'clock',waits:[1800]},legs:[{mode:'铁路',...leg,duration:3600}]}]},details={querySelectorAll:()=>slots};
   ctx.leaveNote(transit,'2026-12-26T08:00');assert.deepEqual(calls,[]);
   ctx.showTrains(details);ctx.showTrains(details);await new Promise(setImmediate);
-  assert.deepEqual(calls,[['/api/trains','甲北站','乙东站','2026-12-26']]);assert.equal(slots[0].children[1].tag,'ul');
+  assert.deepEqual(calls,[['/api/trains','甲北站','乙东站','2026-12-26']]);assert.equal(slots[0].children.at(-1).tag,'ul');
+  assert.match(JSON.stringify(slots[0]),/09:00 前出门/);
+  const missed=async (time,lead=0)=>{
+    slots.length=0;ctx.leaveNote(transit,'2026-12-26T'+time,lead,'离开景区');ctx.showTrains(details);
+    await new Promise(setImmediate);return JSON.stringify(slots[0]);
+  };
+  assert.match(await missed('09:01',1201),/赶不上.*08:39 前离开景区/);
+  assert.match(await missed('08:39',1201),/08:39 前离开景区/);
+  assert.match(await missed('08:40',1201),/赶不上/);
+  assert.equal(calls.length,1,'调整接驳时间只重算出门时刻，不重复查同一天');
   // No answer (the service is down or the day's lookups are used up): the visitor is sent to 12306 once, never left with a blank.
   const said=async typical=>{slots.length=0;const n=ctx.leaveNote({...transit,typical},'2026-12-26T08:00');ctx.showTrains(details);await new Promise(setImmediate);return JSON.stringify(n).match(/班次请查 12306/g)?.length;};
   for(const answer of [async()=>{throw new Error('down');},async()=>({trains:[]})]){ctx.api=answer;vm.runInContext('trainJobs.clear()',ctx);assert.equal(await said(true),1);vm.runInContext('trainJobs.clear()',ctx);assert.equal(await said(false),1);}
 });
 
-test('the riding time of a pair of stations is paid for once, whatever the date, and never fails a trip',async()=>{
-  const calls=[],answer={data:{code:0,data:[50,60,70].map((m,i)=>({trainNumber:'G'+i,fromStation:'甲北',toStation:'乙东',fromTime:'09:0'+i,toTime:'10:00',useTime:m,seatLists:[]}))}};
-  const t=new Trains({getKey:()=>'k',now,fetcher:async(u,o)=>{calls.push(JSON.parse(o.body).params);return {ok:true,json:async()=>answer};}});
-  assert.deepEqual(await t.ride({from:'甲北',to:'乙东',name:'G1',date:'2026-12-26'}),{minutes:60,count:3});
-  await t.ride({from:'甲北',to:'乙东',name:'G9',date:'2026-12-29'});
-  assert.equal((await t.find(t.query({from:'甲北',to:'乙东',date:'2026-12-26'}))).length,3);
-  assert.equal(calls.length,1,'the list the visitor opens is the one already paid for');
-  // Too far ahead for a timetable: the same weekday that is already on sale.
-  await t.ride({from:'甲北',to:'丙南',name:'G1',date:'2027-01-23'});assert.equal(calls[1].date,'2027-01-02');
-  assert.equal(await new Trains({getKey:()=>'',now}).ride({from:'甲北',to:'乙东',name:'G1',date:'2026-12-26'}),null);
-  assert.equal(await t.ride({from:'x',to:'乙东',name:'G1',date:'2026-12-26'}),null);
+test('同站同日复用明细，换日重新算时长和票价，不借用其他日期的车次',async()=>{
+  const calls=[],kv=new Map(),store={get:async k=>kv.get(k),put:(k,v)=>kv.set(k,v)};
+  const make=()=>new Trains({getKey:()=>'k',now,store,fetcher:async(u,o)=>{
+    const {date}=JSON.parse(o.body).params;calls.push(date);
+    const sat=date==='2026-12-26';
+    return Response.json(raw(row({fromTime:'09:00',toTime:sat?'10:00':'10:40',useTime:sat?60:100,seatLists:[{seatName:'二等座',seatPrice:sat?80:110}]})));
+  }});
+  const t=make(),sat={...leg,date:'2026-12-26'},sun={...leg,date:'2026-12-27'};
+  assert.deepEqual(await t.ride(sat),{minutes:60,count:1,seat:'二等座',price:80});
+  assert.deepEqual(await t.ride(sun),{minutes:100,count:1,seat:'二等座',price:110});
+  assert.equal((await make().ride(sat)).price,80);
+  assert.equal((await make().find(t.query(sun)))[0].minutes,100);
+  assert.equal(await t.ride({...sat,date:'2027-01-23'}),null);
+  assert.equal(await new Trains({getKey:()=>'',now}).ride(sat),null);
+  assert.equal(await t.ride({...sat,from:'x'}),null);
+  assert.deepEqual(calls,[sat.date,sun.date]);
+});
+
+test('同一实例并发估算不能挤占最后 12 次明细额度，已查日期仍可用',async()=>{
+  let used=47,calls=0;
+  const cache=new Map(),store={get:async k=>k.startsWith('trains-used')?used:null,put:(k,v)=>{if(k.startsWith('trains-used'))used=v;}};
+  const make=()=>new Trains({getKey:()=>'k',now,cache,store,fetcher:async()=>{calls++;return Response.json(raw(row()));}});
+  const first={...leg,date:'2026-12-26'},second={...leg,date:'2026-12-27'};
+  const results=await Promise.all([make().ride(first),make().ride(second)]);
+  assert.equal(results.filter(Boolean).length,1);
+  assert.equal(calls,1);assert.equal(used,48);
+  assert.equal((await make().ride(first)).minutes,68);
+  assert.equal((await make().find(make().query(second)))[0].minutes,68);
+  assert.equal(used,49);assert.equal(calls,2);
 });
