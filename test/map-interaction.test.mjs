@@ -22,7 +22,7 @@ test('wheel input uses SDK zoom once per frame, respects units and loading state
 
 // A map of a given size with an AMap stub that records setFitView; `at` gives each place's position in pixels.
 function page(t,{width,height,at={},buttons}){
-  const saved={document:globalThis.document,window:globalThis.window,requestAnimationFrame:globalThis.requestAnimationFrame};
+  const saved={document:globalThis.document,window:globalThis.window,requestAnimationFrame:globalThis.requestAnimationFrame,matchMedia:globalThis.matchMedia};
   const [left,top,right,bottom]=buttons||[];
   globalThis.document={querySelector:s=>s==='.map-toolbar'&&buttons?{getBoundingClientRect:()=>({left,top,right,bottom,width:right-left})}:null};
   globalThis.window={AMap:{Polyline:class{constructor(o){this.path=o.path;}}}};
@@ -35,6 +35,30 @@ function page(t,{width,height,at={},buttons}){
   return {view,fits};
 }
 const marker=name=>({name,getPosition:()=>name});
+
+test('WebKit direct results: a resize emitted with the old SDK height still frames both pins',async t=>{
+  const {view,fits}=page(t,{width:390,height:197}),events={},frames=[],map=view.map;
+  let height=230;
+  // On the phone the map is 230px off screen, then shrinks to 197px above the first result.
+  Object.assign(map,{on(type,fn){events[type]=fn;if(type==='complete')fn();},getSize:()=>({width:390,height}),
+    getCenter:()=>({lng:116,lat:40}),add(){},setDefaultCursor(){}});
+  Object.assign(window.AMap,{Map:class{constructor(){return map;}},CustomLayer:class{}});
+  document.createElement=()=>({});
+  globalThis.matchMedia=()=>({matches:false});
+  t.mock.method(globalThis,'fetch',async()=>({ok:true,json:async()=>({})}));
+  globalThis.requestAnimationFrame=fn=>frames.push(fn);
+  view.ready=false;view.map=null;view.container.dataset={};
+  view.empty={classList:{remove(){},add(){}},querySelector:()=>({})};
+  view.render=()=>{};
+  assert.ok(await view.init());
+  view.markers=[marker('origin'),marker('destination')];
+  view.latest={points:[{origin:true},{comparisonIndex:0}],opts:{}};
+  view.fit();events.resize();
+  assert.equal(fits.length,0);
+  height=197;
+  for(const fn of frames.splice(0))fn();
+  assert.deepEqual(fits[0]?.items.map(m=>m.name),['origin','destination']);
+});
 
 test('the view waits for the SDK size, frames places within the limit, and keeps room for their labels',t=>{
   const {view,fits}=page(t,{width:390,height:250});

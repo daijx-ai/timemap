@@ -67,7 +67,8 @@ export class InteractiveMap {
       this.ready=true;this.empty.hidden=true;
       const readView=()=>{const c=this.map.getCenter();this.container.dataset.center=`${c.lng.toFixed(6)},${c.lat.toFixed(6)}`;this.container.dataset.zoom=String(this.map.getZoom());this.declutterSoon();};
       this.map.on('moveend',readView);this.map.on('zoomend',readView);readView();
-      this.map.on('resize',()=>this.fit());
+      // WebKit can still report the previous height in this callback when the results replace the form.
+      this.map.on('resize',()=>frame(()=>this.fit()));
       this.map.on('click',event=>{if(this.pickMode)this.onPick(this.pickMode,`${event.lnglat.lng.toFixed(6)},${event.lnglat.lat.toFixed(6)}`);});
       this.setPick(this.pickMode);
       this.render(this.latest.points,this.latest.legs,this.latest.selected,true,this.latest.opts||{});
@@ -186,12 +187,12 @@ export class InteractiveMap {
   }
   declutterSoon() {if(this.declutterFrame)return;this.declutterFrame=frame(()=>frame(()=>{this.declutterFrame=null;this.declutter();}));}
   // Labels are placed in order (opened place, origin, places within the limit, places over it), each on the first side
-  // where it covers no square, no other label and no button. One that fits nowhere leaves its square, which still shows
+  // clear of squares, other labels, buttons and the map credits. One that fits nowhere leaves its square, which still shows
   // the name when pointed at.
   declutter() {
     if(!this.ready||!this.pins.length)return;
     const w=this.container.clientWidth,h=this.container.clientHeight,box=this.container.getBoundingClientRect();
-    const taken=['.map-toolbar','#pick-banner'].map(s=>document.querySelector(s)?.getBoundingClientRect()).filter(r=>r?.width).map(r=>[r.left-box.left,r.top-box.top,r.right-box.left,r.bottom-box.top]);
+    const taken=['.map-toolbar','#pick-banner','.amap-logo','.amap-copyright'].map(s=>document.querySelector(s)?.getBoundingClientRect()).filter(r=>r?.width).map(r=>[r.left-box.left,r.top-box.top,r.right-box.left,r.bottom-box.top]);
     const pins=this.pins.map(pin=>({...pin,at:this.at(pin.marker)}));
     const squares=pins.map(p=>[p.at[0]-6,p.at[1]-6,p.at[0]+6,p.at[1]+6]);
     const route=this.trace();

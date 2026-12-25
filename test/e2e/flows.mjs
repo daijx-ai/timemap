@@ -151,6 +151,25 @@ const FLOWS={
     if(!withMap){
       await page.locator('#retry-map').waitFor();
       c('地图没加载时只显示重试，不用地图按钮遮住提示',!await page.locator('.map-toolbar').isVisible(),'仍有地图按钮');
+    }else{
+      const framed=await waitForMap(page)&&await page.waitForFunction(()=>{
+        const map=document.querySelector('#map-sdk'),box=map.getBoundingClientRect(),pins=map.querySelectorAll('.pin');
+        return pins.length===2&&[...pins].every(pin=>{
+          const r=pin.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+          return r.width>0&&r.height>0&&x>box.left&&x<box.right&&y>box.top&&y<box.bottom;
+        });
+      },null,{timeout:5000}).then(()=>true,()=>false);
+      c('直查后地图同时显示出发地和目的地',framed,'请检查结果出现后地图有没有按新高度调整视野');
+      if(framed){
+        const covered=await page.evaluate(async()=>{
+          await document.fonts.ready;
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+          const boxes=sel=>[...document.querySelectorAll('#map-sdk '+sel)].map(el=>el.getBoundingClientRect());
+          const credits=boxes(':is(.amap-logo,.amap-copyright)');
+          return boxes('.pin:not(.quiet) .pin-label').some(a=>credits.some(b=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top));
+        });
+        c('地名避开地图左下角的高德标志和署名',!covered,'请给标志和署名留出空间');
+      }
     }
   },
   // A place opened and liked while the others are still being looked up; a reload then must not keep a half-done search.
