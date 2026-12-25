@@ -106,6 +106,11 @@ const FLOWS={
     c('全都超时时只给有用的放宽办法',(await relax.allInnerTexts()).join()==='单程放宽到 4 小时',(await relax.allInnerTexts()).join());
     await relax.first().click();
     c('放宽后就地重排，不再发请求',calls.all.length===n&&(await list(page)).some(x=>!x.over)&&/单程 4 小时 内/.test(await text(page,'.sentence')),await text(page,'.sentence'));
+    const only=await openPlace(page,'隆兴寺'),relaxed=await text(page,'.summary-line');
+    await only.locator('[data-act="reject"]').click();
+    c('排除唯一符合条件的地点后，放宽条件的总结不再把它算进去',relaxed.includes('有 1 个地方')&&(await text(page,'.summary-line')).includes('没找到符合条件'),await text(page,'.summary-line'));
+    await only.getByRole('button',{name:'撤销'}).click();
+    c('撤销后放宽条件的计数也恢复',await text(page,'.summary-line')===relaxed&&calls.all.length===n,await text(page,'.summary-line'));
   },
   // The third route lookup is refused for asking too often.
   async limit({page,calls,c}){
@@ -212,7 +217,7 @@ const FLOWS={
     c('很慢的路线写明仅供参考',/仅供参考/.test(await card.locator('.warning').first().innerText()),await card.innerText());
   },
   // What is said while waiting, and the old list during the next batch.
-  async waiting({page,c}){
+  async waiting({page,c,resume}){
     await chooseCity(page);c('提示大约多久',await text(page,'#ask-hint')==='大约半分钟，结果会一个个出来。',await text(page,'#ask-hint'));
     await search(page);await page.waitForFunction(()=>/大约半分钟/.test(document.querySelector('.ap-head strong')?.textContent||''));
     const seen=await page.locator('.ask-progress').evaluate(e=>{const r=e.getBoundingClientRect(),h=document.elementFromPoint(r.left+20,(r.top+r.bottom)/2);return r.top>=0&&r.bottom<=innerHeight&&!!h&&e.contains(h);});
@@ -222,10 +227,11 @@ const FLOWS={
     await waitDone(page);await page.locator('.primary-chip').click();await sleep(500);
     c('推下一批时旧结果还在，但变淡',await page.locator('#result-section').evaluate(e=>e.classList.contains('stale'))&&(await list(page)).length>=6,'没有');
     c('推下一批时进度又回到眼前',await page.waitForFunction(()=>{const r=document.querySelector('.ask-progress')?.getBoundingClientRect();return r&&r.top>=0&&r.bottom<=innerHeight;},null,{timeout:2500}).then(()=>true,()=>false),'不在');
+    resume();
     await page.waitForFunction(()=>/第 2 轮/.test(document.querySelector('#result-meta').textContent),null,{timeout:20000});
   },
   // List, map and ruler show the same place; the pressed line stays under the finger.
-  async linked({page,c,size}){
+  async linked({page,c,size,calls}){
     const map=withMap&&await waitForMap(page);if(withMap&&!map)c('地图加载出来',false,'25 秒内没有');
     await chooseCity(page);await setPref(page,'hours','5');await search(page);await waitDone(page);await sleep(900);
     const [a,b]=(await list(page)).filter(r=>!r.active).map(r=>r.key),row=k=>page.locator(`#results [data-key="${k}"] .spot-pick`);
@@ -244,6 +250,14 @@ const FLOWS={
     if(await page.locator('#ruler').isVisible()){await page.locator('.tick').nth(1).click();c('点时间轴上的地方也打开它',await page.locator('.tick.on').count()===1&&(await list(page)).filter(r=>r.active).length===1,'没有');}
     else c('时间轴只在窗口小时不显示',size.w<900||size.h<600,'没有显示');
     await page.keyboard.press('Tab');c('再点一次收起',await (async()=>{const k=(await list(page)).find(r=>r.active)?.key||a;await openPlace(page,k);await row(k).click();return !(await list(page)).some(r=>r.active);})(),'没有收起');
+    const before=await text(page,'.summary-line'),named=await openPlace(page,'杨柳青古镇');
+    await named.locator('[data-act="reject"]').click();
+    const after=(await page.locator('.summary-line').allTextContents()).join(''),meta=await text(page,'#result-meta');
+    c('查完后点“不想去”，总结和地点数同步更新',before.includes('杨柳青古镇')&&!after.includes('杨柳青古镇')&&meta.includes('5 个地方'),after+' / '+meta);
+    const other=await openHow(page,'清西陵'),details=await other.locator('details.how').elementHandle(),requests=calls.ret.length;
+    await named.getByRole('button',{name:'撤销'}).click();
+    c('撤销后恢复原总结和地点数',await text(page,'.summary-line')===before&&(await text(page,'#result-meta')).includes('6 个地方'),await text(page,'#result-meta'));
+    c('撤销时保留别处已展开的详情，不重复查返程',await details.evaluate(d=>d.isConnected&&d.open)&&calls.ret.length===requests,'详情被重建或返程被重复查询');
   },
   // The recorded 西安 result: no query at all, the farther place quicker than the nearer one.
   async example({page,calls,c}){
@@ -266,15 +280,33 @@ const FLOWS={
     await chooseCity(page);await search(page);const b=page.locator('#feedback button',{hasText:'看这个例子'});await b.waitFor();await b.click();
     await page.locator('#results .spot-card').nth(5).waitFor({state:'attached'});c('额度用完时能从提示里打开例子',(await list(page)).length===6,'');
   },
+  async partial({page,c,calls}){
+    await chooseCity(page);await search(page);await waitDone(page);
+    const before=await text(page,'.summary-line'),card=await openPlace(page,'杨柳青古镇');
+    await card.locator('[data-act="reject"]').click();
+    const left=await text(page,'.summary-line');
+    c('部分线路限额时，排除后只统计剩余已查到的地点',before.includes('已查到 2 个，其中 2 个')&&left.includes('已查到 1 个，其中 1 个')&&left.includes('额度'),before+' / '+left);
+    await card.getByRole('button',{name:'撤销'}).click();
+    c('限额提示和已查数量随撤销恢复，不再请求总结',await text(page,'.summary-line')===before&&!calls.finish.length,await text(page,'.summary-line'));
+  },
   async empty({page,calls,c}){
     await chooseCity(page);await search(page);await waitDone(page);
     c('一个都没查到时如实说，也不去写总结',/没查到可用的单程时间/.test(await text(page,'.summary-line'))&&!calls.finish.length,await text(page,'.summary-line'));
   },
   // A place turned down while the summary is written must not be named by it.
-  async finishguard({page,c}){
+  async finishguard({page,c,resume}){
     await chooseCity(page);await search(page);await page.waitForFunction(()=>/写总结/.test(document.querySelector('.ap-head strong')?.textContent||''),null,{timeout:20000});
-    await openPlace(page,'杨柳青古镇');await page.locator('#results [data-key="杨柳青古镇"] [data-act="reject"]').click();await waitDone(page);
-    c('总结不提刚点了“不想去”的地方',!/杨柳青/.test(await text(page,'.summary-line')),await text(page,'.summary-line'));
+    const card=await openPlace(page,'杨柳青古镇');await card.locator('[data-act="reject"]').click();
+    resume();await waitDone(page);
+    const summary=(await page.locator('.summary-line').allTextContents()).join('');
+    c('总结不提刚点了“不想去”的地方',!summary.includes('杨柳青'),summary);
+    await card.getByRole('button',{name:'撤销'}).click();
+    c('撤销能恢复查询中被排除的地点和总结',(await text(page,'.summary-line')).includes('杨柳青古镇'),await text(page,'#result-meta'));
+    await openPlace(page,'杨柳青古镇');await card.locator('[data-act="reject"]').click();
+    await page.reload();await reopenSaved(page,'北京');
+    c('重开记录仍排除不想去的地点',(await rowOf(page,'杨柳青古镇')).rejected&&!(await page.locator('.summary-line').allTextContents()).join('').includes('杨柳青')&&(await text(page,'#result-meta')).includes('5 个地方'),await text(page,'#result-meta'));
+    await card.getByRole('button',{name:'撤销'}).click();
+    c('重开后也能撤销并恢复计数',minutes((await rowOf(page,'杨柳青古镇')).time)>0&&(await text(page,'#result-meta')).includes('6 个地方'),await text(page,'#result-meta'));
   },
   // Nothing filled in yet: the button leads to the empty word; a destination picked first is kept and looked up later.
   async origin({page,calls,c,size}){
@@ -318,20 +350,28 @@ const FLOWS={
 };
 const waitIdle=page=>page.waitForFunction(()=>!document.querySelector('#ask-form.busy'),null,{timeout:20000});
 // Fixtures per flow: [scenario, mock options, extras].
+const quotaError=()=>({status:502,json:{error:{code:'PROVIDER_LIMIT',message:'高德调用额度或频率受限，已停止本批查询。'}}});
+// Keep the response pending until the action being tested, even on a busy machine.
+function paused(options){
+  const {promise,resolve}=Promise.withResolvers();
+  return ['s6',options(promise),{resume:resolve}];
+}
 const SETUP={
   limit:()=>{let n=0;return ['s6',{handlers:{leg:async()=>{const k=n++;if(k===1)await sleep(700);return k===2?{status:429,json:{error:{code:'RATE_LIMITED',message:'操作太频繁了，请稍等一分钟再试。'}}}:undefined;}}}];},
-  reopen:()=>['s6',{},{session:loadScenario('s2').session}],direct:()=>['direct'],origin:()=>['direct'],from:()=>['direct'],slowroute:()=>['s2'],midway:()=>['s6',{legDelay:900}],
+  reopen:()=>['s6',{},{session:loadScenario('s2').session}],direct:()=>['direct'],origin:()=>['direct'],from:()=>['direct'],slowroute:()=>['s2'],
+  midway:()=>paused(hold=>({legDelay:900,handlers:{leg:(_,i)=>i===5?hold:undefined}})),
   rows:()=>['s6',{handlers:{leg:b=>({杨柳青古镇:directRailLeg,清西陵:stationAfterLeg,正定古城:driveLeg,金山岭长城:shortWaitRailLeg})[b.spot.name]?.(b.spot),ret:b=>({杨柳青古镇:directRailBack,清西陵:stationAfterBack,正定古城:driveBack,金山岭长城:shortWaitRailBack})[b.spot.name]}}],
   slowrail:()=>['s6',{handlers:{leg:b=>({杨柳青古镇:slowRailLeg,清西陵:staleSlowLeg,正定古城:busLeg})[b.spot.name]?.(b.spot)}}],
-  waiting:()=>['s6',{handlers:{plan:async()=>{await sleep(1800);},finish:async()=>{await sleep(1200);}}}],
-  quota:()=>['s6',{handlers:{plan:()=>({status:502,json:{error:{code:'PROVIDER_LIMIT',message:'高德调用额度或频率受限，已停止本批查询。'}}})}}],
+  waiting:()=>paused(hold=>({handlers:{plan:(_,i)=>i?hold:sleep(1800),finish:()=>sleep(1200)}})),
+  quota:()=>['s6',{handlers:{plan:quotaError}}],
+  partial:()=>['s6',{handlers:{leg:(_,i)=>i>=2?quotaError():undefined}}],
   empty:()=>['s6',{handlers:{leg:()=>({status:404,json:{error:{code:'NO_ROUTE',message:'高德没有查到可用的路线。'}}})}}],
-  finishguard:()=>['s6',{handlers:{finish:async()=>{await sleep(5000);}}}],
+  finishguard:()=>paused(hold=>({handlers:{finish:()=>hold}})),
   about:()=>['s6',{legDelay:400,handlers:{plan:(b,n,fb)=>({...fb.json,checked:{proposed:8,kept:6,filled:1,dropped:[{name:'某古寺',reason:'同类已选够'},{name:'城里公园',reason:'离出发地太近（12 公里）'}]}})}}],
 };
 async function runFlow(name,size){
   const [scenario='s6',mock={},extra={}]=SETUP[name]?.()||[],run=await open(size,scenario,wrap(mock),extra),c=(n,ok,seen)=>check(size,name,n,ok,seen);
-  try{await FLOWS[name]({...run,c,size});c('页面不报错',!run.errors.length,run.errors.join(' | '));}finally{await run.close();}
+  try{await FLOWS[name]({...run,c,size,resume:extra.resume});c('页面不报错',!run.errors.length,run.errors.join(' | '));}finally{extra.resume?.();await run.close();}
 }
 // The fixtures' leg and return answers, in the shape the API sends.
 function wrap(mock){const h=mock.handlers;if(!h)return mock;const as=(k,f)=>async(...a)=>{const v=await f(...a);return !v||'status' in v||k in v?v:{[k]:v};};return {...mock,handlers:{...h,...(h.leg?{leg:as('leg',h.leg)}:{}),...(h.ret?{ret:as('back',h.ret)}:{})}};}
