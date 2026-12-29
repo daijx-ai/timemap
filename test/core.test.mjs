@@ -26,6 +26,56 @@ test('rail seats are preserved; aggregate is not certified as total price',()=>{
 test('API key missing fails before fetch',async()=>{let count=0;const a=new Amap({getKey:()=>'',fetcher:async()=>{count++;throw Error('must not run')}});await assert.rejects(()=>a.routes(origin,destination,input().departure),{code:'NOT_CONFIGURED'});assert.equal(count,0);});
 test('V5 request carries dynamic endpoints, cities, date and local time',async()=>{let seen;const a=new Amap({getKey:()=> 'test-only-key',interval:0,fetcher:async url=>{seen??=url;return response(fixture)}});const r=await a.routes(origin,destination,input().departure);assert.equal(seen.pathname,'/v5/direction/transit/integrated');assert.equal(seen.searchParams.get('city2'),'022');assert.equal(seen.searchParams.get('time'),'23-00');assert.equal(seen.searchParams.get('date'),'2099-09-23');assert.equal(r.routes[0].duration,7200);assert.ok(!JSON.stringify(r).includes('test-only-key'));});
 test('cache preserves query timestamp, expires and does not allow consumer mutation',async()=>{let now=0,count=0;const a=new Amap({getKey:()=> 'test',now:()=>now,interval:0,fetcher:async()=>{count++;return response(structuredClone(fixture))}});let r=await a.routes(origin,destination,input().departure);r.routes[0].duration=0;now=100;const cached=await a.routes(origin,destination,input().departure);assert.equal(count,1);assert.equal(cached.cached,true);assert.equal(cached.routes[0].duration,7200);assert.equal(cached.fetchedAt,'1970-01-01T00:00:00.000Z');now=21600000;await a.routes(origin,destination,input().departure);assert.equal(count,2);});
+test('queued visitors recheck only a matching cache entry that is still fresh after their turn',async t=>{
+  const ttl=21600000;
+  for(const scenario of [
+    {name:'shared cache',calls:1},
+    {name:'one millisecond before expiry',age:ttl-1,calls:1},
+    {name:'exact expiry',age:ttl,calls:2},
+    {name:'isolated caches',isolated:true,calls:2},
+    {name:'first answer arrives too late',late:true,calls:2},
+    {name:'different strategy',strategy:'5',calls:2},
+  ])await t.test(scenario.name,async()=>{
+    const started=Promise.withResolvers(),finish=Promise.withResolvers(),waiting=Promise.withResolvers(),release=Promise.withResolvers();
+    let now=0,calls=0;
+    const cache=new Map(),shared={};
+    const fetcher=async()=>{if(++calls===1){started.resolve();await finish.promise;}return response(structuredClone(fixture));};
+    const make=cache=>new Amap({getKey:()=>'test',now:()=>now,interval:0,cache,shared,fetcher});
+    const first=make(cache),second=make(scenario.isolated?new Map():cache),turn=second.turn.bind(second);
+    second.turn=async path=>{await turn(path);waiting.resolve();await release.promise;};
+    const a=first.routes(origin,destination,input().departure);
+    await started.promise;
+    const b=second.routes(origin,destination,input().departure,{strategy:scenario.strategy||'8'});
+    await waiting.promise;
+    let answer,other;
+    if(scenario.late){release.resolve();other=await b;finish.resolve();answer=await a;}
+    else{finish.resolve();answer=await a;answer.routes[0].duration=0;now=scenario.age||0;release.resolve();other=await b;}
+    assert.equal(calls,scenario.calls);
+    assert.equal(other.routes[0].duration,7200,'a consumer must not mutate the shared cached value');
+    if(scenario.calls===1){
+      assert.equal(other.cached,true);assert.equal(other.fetchedAt,answer.fetchedAt);
+      assert.equal([...cache.values()][0].at,0,'a queued hit must not renew the TTL');
+      other.routes[0].duration=1;
+      assert.equal((await make(cache).routes(origin,destination,input().departure)).routes[0].duration,7200);
+    }
+  });
+});
+test('same-instance queued duplicates reuse the answer after the first work completes',async()=>{
+  const started=Promise.withResolvers(),finish=Promise.withResolvers();let calls=0;
+  const a=new Amap({getKey:()=>'test',interval:0,fetcher:async()=>{calls++;started.resolve();await finish.promise;return response(structuredClone(fixture));}});
+  const first=a.routes(origin,destination,input().departure);await started.promise;
+  const second=a.routes(origin,destination,input().departure);finish.resolve();
+  const [fresh,cached]=await Promise.all([first,second]);
+  assert.equal(calls,1);assert.equal(cached.cached,true);assert.equal(cached.fetchedAt,fresh.fetchedAt);
+});
+test('a peer filling the cache during BUSY retries does not change an already-started failure',async()=>{
+  const cache=new Map(),shared={};let calls=0,turns=0;
+  const peer=new Amap({getKey:()=>'test',interval:0,cache,shared,fetcher:async()=>response(structuredClone(fixture))});
+  const a=new Amap({getKey:()=>'test',interval:0,cache,shared,fetcher:async()=>{calls++;return response({status:'0',infocode:'10021'});}}),turn=a.turn.bind(a);
+  a.turn=async path=>{await turn(path);if(++turns===2)await peer.routes(origin,destination,input().departure);};
+  await assert.rejects(()=>a.routes(origin,destination,input().departure),{code:'PROVIDER_BUSY',status:503});
+  assert.equal(calls,6);assert.equal(cache.size,1);
+});
 test('provider auth, limits and network errors are distinct and redact URLs',async()=>{for(const [infocode,code]of [['10001','PROVIDER_AUTH'],['10003','PROVIDER_LIMIT'],['20000','PROVIDER_ERROR']]){const a=new Amap({getKey:()=> 'secret',interval:0,fetcher:async()=>response({status:'0',infocode})});await assert.rejects(()=>a.search('北京'),e=>e.code===code&&!e.message.includes('secret'));}const a=new Amap({getKey:()=> 'secret',fetcher:async()=>{throw Error('https://secret')}});await assert.rejects(()=>a.search('北京'),e=>e.code==='UPSTREAM_UNAVAILABLE'&&!e.message.includes('secret'));});
 test('GPS is converted before reverse geocoding',async()=>{const paths=[];const a=new Amap({getKey:()=> 'test',interval:0,fetcher:async url=>{paths.push(url);return response(url.pathname.includes('convert')?{status:'1',locations:'116.410000,39.910000'}:{status:'1',regeocode:{formatted_address:'地点',addressComponent:{citycode:'010',adcode:'110101'}}});}});const p=await a.locate(origin.location,true);assert.equal(paths[1].searchParams.get('location'),'116.410000,39.910000');assert.equal(p.citycode,'010');});
 test('HTTP leg evaluates one place without storing anything on the server; old endpoints are gone',async t=>{let calls=0;const provider={routes:async(o,d,time,{strategy}={})=>{calls++;return {routes:[{...normalizeTransit(fixture.route.transits[0],0),strategy}],fetchedAt:new Date().toISOString(),departure:time,origin:o,destination:d,strategy};},driving:async()=>({duration:99999,tolls:0})};const {s,dir}=await app(t,provider);const r=await call(s,'/api/leg',{method:'POST',data:{input:input(),spot:destination}});assert.equal(r.status,200);assert.equal(r.body.leg.fastest,'transit');assert.ok(calls>=1);assert.equal(fs.existsSync(path.join(dir,'data')),false);for(const old of ['/api/trips','/api/query','/api/candidates'])assert.equal((await call(s,old,{method:'POST',data:input()})).status,404);});
