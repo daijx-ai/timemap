@@ -453,6 +453,27 @@ test('place searches are kept in the long-lived store, so a fresh Worker does no
   await new Amap({getKey:()=>'fake',interval:0,fetcher,store}).search('无锡站');assert.equal(calls,3,'typed searches are not stored');
 });
 
+test('place cache trims unused fields while preserving every output, sparse POIs and old KV reads',async()=>{
+  const raw={status:'1',info:'OK',count:'4',pois:[{id:'1',name:'景点',location:'120,31',address:'景点路',cityname:'无锡市',citycode:'0510',adcode:'320200',type:'风景名胜',typecode:'110202',pname:'江苏省',adname:'滨湖区',business:{rating:'4.7',keytag:'4A景区;世界遗产',rectag:'5A景区',opentime_today:'今天',opentime_week:'每周',tel:'0510-12345678'},photos:[{title:'实景',url:'http://example.com/a'},{url:'bad'},null,{url:'https://example.com/b'},{url:'ftp://example.com/no'},{url:'https://example.com/c'},{url:'https://example.com/d'}]},null,{}, {name:[],citycode:[],business:{rating:'bad'},photos:[null,{}]}]};
+  const projected={pois:[{id:'1',name:'景点',location:'120,31',address:'景点路',cityname:'无锡市',citycode:'0510',adcode:'320200',type:'风景名胜',typecode:'110202',business:{rating:'4.7',keytag:'4A景区;世界遗产',rectag:'5A景区',opentime_today:'今天',opentime_week:'每周'},photos:[{url:'http://example.com/a'},{url:'bad'},null,{url:'https://example.com/b'},{url:'ftp://example.com/no'},{url:'https://example.com/c'},{url:'https://example.com/d'}]},null,{}, {name:[],citycode:[],business:{rating:'bad'},photos:[null,{}]}]};
+  const empty={id:'',name:'',location:'',address:'',cityname:'',citycode:'',adcode:'',type:'',typecode:'',rating:null,level:null,rank:null,tags:[],opentime:'',photos:[]};
+  const expected={pois:[{id:'1',name:'景点',location:'120,31',address:'景点路',cityname:'无锡市',citycode:'0510',adcode:'320200',type:'风景名胜',typecode:'110202',rating:4.7,level:'5A',rank:'国家级',tags:['4A景区','世界遗产','5A景区'],opentime:'今天',photos:['https://example.com/a','https://example.com/b','https://example.com/c']},empty,empty,empty],fetchedAt:'1970-01-01T00:00:01.000Z'};
+  let calls=0,writes=0,now=1000;const kv=new Map(),cache=new Map();
+  const store={get:async key=>kv.has(key)?JSON.parse(kv.get(key)):null,put(key,value){writes++;kv.set(key,JSON.stringify(value));return Promise.resolve();}};
+  const make=(memory=new Map())=>new Amap({getKey:()=>'fake',interval:0,now:()=>now,cache:memory,store,fetcher:async()=>{calls++;return {ok:true,json:async()=>structuredClone(raw)};}});
+  const args={keywords:'景点',region:'无锡'},first=make(cache),result=await first.placeText(args),key=[...kv.keys()][0];
+  assert.deepEqual(result,expected);
+  assert.deepEqual(JSON.parse(kv.get(key)),{data:projected,fetchedAt:expected.fetchedAt,cached:false},'new KV keeps only consumed raw fields, including all photo positions');
+  assert.deepEqual(cache.get(key).value.data,projected,'memory uses the same compact raw shape');
+  result.pois[0].tags.push('changed');result.pois[0].photos[0]='changed';result.pois[1].name='changed';now=2000;
+  assert.deepEqual(await first.placeText(args),expected);
+  assert.deepEqual(await make().placeText(args),expected,'a new instance reads JSON-persisted compact POIs');
+  assert.equal(calls,1);assert.equal(writes,1);
+  kv.set(key,JSON.stringify({data:raw,fetchedAt:expected.fetchedAt,cached:false}));const oldValue=kv.get(key);
+  assert.deepEqual(await make().placeText(args),expected,'old full-response KV stays readable');
+  assert.equal(kv.get(key),oldValue,'old KV is not rewritten');assert.equal(calls,1);assert.equal(writes,1);
+});
+
 test('with 优先高铁, a train within the limit also wins through the planner station and on the way back',async()=>{
   const viaStation=()=>fake({routes:(o,d)=>d.name===station.name?[scheduled(3600,'1430','1530')]:[bus(6000)],drive:()=>({duration:600})});
   const out=await evaluateSpot(viaStation(),{...input,prefer:'rail'},spot,{station});
